@@ -1,0 +1,10 @@
+{
+  "name": "tv-app",
+  "appName": "Cinema da sala",
+  "version": "3.0.0",
+  "description": "Interface para ver filmes e séries na TV pelo controle.",
+  "packageType": "app",
+  "appPath": "app/index.html",
+  "keys": ["MediaPlayPause", "MediaPlay", "MediaPause", "MediaStop", "MediaRewind", "MediaFastForward"],
+  "license": "MIT"
+}

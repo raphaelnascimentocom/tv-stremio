@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920">
+<title>Cinema da sala</title>
+<style>html,body{margin:0;background:#000}</style>
+</head>
+<body>
+<div id="palco">
+    <div id="fundo"><img alt="" width="1920" height="1080"><img alt="" width="1920" height="1080"></div>
+    <div id="veu"></div>
+    <main id="tela"></main>
+    <p id="fala" aria-live="polite"></p>
+    <div id="relogio"></div>
+</div>
+<script>
+// Arranque: abre na hora com a cópia guardada na TV e busca a versão nova para a próxima vez.
+// Sem cópia (ou se a cópia quebrou no arranque passado), usa os arquivos desta versão do módulo.
+(function () {
+    var NOMES = ['estilo.css', 'dados.js', 'app.js'], NOVO = 'https://raw.githubusercontent.com/raphaelnascimentocom/tv-stremio/app/app/';
+    function le(k) { try { return localStorage.getItem('tvapp.' + k); } catch (e) { return null; } }
+    function grava(k, v) { try { if (v === null) localStorage.removeItem('tvapp.' + k); else localStorage.setItem('tvapp.' + k, v); } catch (e) {} }
+    function baixa(base, cb) {
+        var r = [], faltam = NOMES.length, ruim = false;
+        NOMES.forEach(function (n, i) {
+            var x = new XMLHttpRequest(); x.open('GET', base + n + '?t=' + Date.now(), true); x.timeout = 60000;
+            x.onloadend = function () { if (x.status === 200 && x.responseText.length > 500) r[i] = x.responseText; else ruim = true; if (!--faltam) cb(ruim ? null : r); };
+            x.send();
+        });
+    }
+    function roda(p) {
+        var c = document.createElement('style'); c.textContent = p[0]; document.head.appendChild(c);
+        grava('arrancando', '1');
+        (0, eval)(p[1]); (0, eval)(p[2]);
+        if (window.__tvok) grava('arrancando', null);
+    }
+    function atualiza(tem) { baixa(NOVO, function (p) { if (p && JSON.stringify(p) !== tem) grava('pacote', JSON.stringify(p)); }); }
+    if (le('arrancando')) { grava('pacote', null); grava('arrancando', null); }
+    var salvo = le('pacote'), pacote = null;
+    try { pacote = JSON.parse(salvo); } catch (e) {}
+    if (pacote && pacote.length === 3) { roda(pacote); setTimeout(function () { atualiza(salvo); }, 8000); return; }
+    (function tenta() { baixa('', function (p) { if (p) { roda(p); setTimeout(function () { atualiza(null); }, 8000); } else setTimeout(tenta, 3000); }); })();
+})();
+</script>
+</body>
+</html>
