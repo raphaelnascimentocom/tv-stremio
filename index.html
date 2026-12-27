@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920">
+<title>Testar sem o Mac</title>
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0e0d0c; color: #f4f1ea; font: 400 32px/1.45 Helvetica, sans-serif; }
+#e { position: absolute; left: 96px; top: 80px; width: 820px; }
+h1 { margin: 0 0 24px; font-size: 80px; line-height: 1.1; }
+p { margin: 0 0 40px; }
+table { border-spacing: 0; } td { padding: 7px 0; vertical-align: top; } td:first-child { width: 360px; color: #a29f99; }
+video { position: absolute; right: 96px; top: 96px; width: 800px; height: 450px; background: #000; }
+#n { position: absolute; right: 96px; top: 570px; width: 800px; color: #a29f99; font-size: 26px; }
+</style>
+</head>
+<body>
+<div id="e"><h1 id="t">Testando</h1><p id="p">Ligando o motor</p><table id="r"></table></div>
+<video id="v"></video><div id="n"></div>
+<script>
+(function () {
+    var S = 'http://127.0.0.1:11471', H = 'dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c', curto = /curto/.test(location.search), PARTE1 = curto ? 8 : 60, PARTE2 = curto ? 4 : 30;
+    var v = document.getElementById('v'), dados = {}, pico = 0, folga = 0, memoria = 0, gente = 0, maquina = {}, fase = 'motor', acabou = false, desde = Date.now();
+    var travou = [0, 0], parado = 0, ultimo = -1, mexeu = 0, contou = false;
+    function $(i) { return document.getElementById(i); }
+    function diz(i, x) { $(i).textContent = x; }
+    function v1(n) { return String(n.toFixed(1)).replace('.', ','); }
+    function s(ms) { return v1(ms / 1000) + ' s'; }
+    function pede(u, cb) { var x = new XMLHttpRequest(); x.open('GET', S + u, true); x.timeout = 4000; x.onloadend = function () { var j = null; try { j = JSON.parse(x.responseText); } catch (e) {} cb(x.status === 200 ? j : null); }; x.send(); }
+    function linha(a, b) { var t = document.createElement('tr'), c = document.createElement('td'), d = document.createElement('td'); c.textContent = a; d.textContent = b; t.appendChild(c); t.appendChild(d); $('r').appendChild(t); }
+    function fim(titulo, frase) {
+        if (acabou) return; acabou = true; clearInterval(olho); v.pause(); diz('t', titulo); diz('p', frase);
+        if (dados.comecou) linha('Começou em', s(dados.comecou));
+        if (dados.tocou) linha('Travou', travou[0] + (travou[0] === 1 ? ' vez, ' : ' vezes, ') + s(travou[1]) + ' em ' + dados.tocou + ' s');
+        if (dados.pulou) linha('Pulou em', s(dados.pulou));
+        linha('Velocidade maior', v1(pico / 1e6) + ' MB/s'); linha('Gente enviando', String(gente));
+        linha('Memória do motor', Math.round(memoria / 1048576) + ' MB'); linha('Memória livre', maquina.total ? Math.round(maquina.livre / 1048576) + ' de ' + Math.round(maquina.total / 1048576) + ' MB' : 'sem resposta');
+        linha('Maior engasgo', Math.round(folga) + ' ms'); linha('Node', maquina.node || 'não ligou'); if (v.error) linha('Erro do vídeo', String(v.error.code)); if (v.videoWidth) linha('Imagem', v.videoWidth + ' x ' + v.videoHeight);
+        window.__fim = titulo;
+    }
+    function resultado() { if (travou[1] < 5000 && dados.comecou < 45000) fim('Deu certo', 'A TV tocou sem o Mac. Mande uma foto desta tela.'); else fim('Tocou com travadas', 'Mande uma foto desta tela.'); }
+    var tentou = 0;
+    (function espera() {
+        pede('/stats.json', function (j) {
+            if (j && j.motor) { maquina = j; toca(); return; }
+            if (++tentou > 25) { fim('O motor não ligou', 'Mande uma foto desta tela.'); return; }
+            setTimeout(espera, 1000);
+        });
+    })();
+    function toca() { fase = 'abre'; desde = Date.now(); diz('p', 'Procurando quem tem o filme'); v.src = S + '/' + H + '/-1'; roda(); }
+    function roda() { var p = v.play(); if (p && p.catch) p.catch(function () {}); }
+    v.onerror = function () { if (!acabou) fim('O vídeo não abriu', 'Mande uma foto desta tela.'); };
+    var volta = 0, olho = setInterval(function () {
+        var a = Date.now(), t = v.currentTime;
+        if (++volta % 5 === 0) {
+            pede('/' + H + '/stats.json', function (j) { if (!j) return; pico = Math.max(pico, j.downloadSpeed); gente = Math.max(gente, j.livres); diz('n', j.peers + ' ligados, ' + j.livres + ' enviando, ' + v1(j.downloadSpeed / 1e6) + ' MB/s, ' + Math.round(j.memoria / 1048576) + ' MB guardados'); });
+            pede('/stats.json', function (j) { if (!j) return; maquina = j; folga = Math.max(folga, j.atraso); memoria = Math.max(memoria, j.memoria); });
+        }
+        if (fase === 'abre') { if (t > 0.3) { dados.comecou = a - desde; fase = 'toca'; desde = mexeu = a; ultimo = t; diz('p', 'Tocando'); } else if (a - desde > 100000) fim('Não começou', 'Mande uma foto desta tela.'); return; }
+        if (fase === 'pula') { if (Math.abs(t - dados.alvo) < 60 && t > dados.alvo + 0.3) { dados.pulou = a - desde; fase = 'depois'; desde = mexeu = a; ultimo = t; diz('p', 'Tocando do meio'); } else if (a - desde > 60000) fim('Não voltou do pulo', 'Mande uma foto desta tela.'); return; }
+        if (fase !== 'toca' && fase !== 'depois') return;
+        if (t !== ultimo) { ultimo = t; mexeu = a; contou = false; } else if (a - mexeu > 700) { if (!contou) { contou = true; travou[0]++; travou[1] += a - mexeu; } else travou[1] += 200; }
+        if (fase === 'toca' && a - desde > PARTE1 * 1000) { dados.tocou = PARTE1; dados.alvo = Math.floor(v.duration / 2); fase = 'pula'; desde = a; contou = false; diz('p', 'Pulando para o meio'); v.currentTime = dados.alvo; roda(); }
+        else if (fase === 'depois' && a - desde > PARTE2 * 1000) { dados.tocou = PARTE1 + PARTE2; resultado(); }
+    }, 200);
+})();
+</script>
+</body>
+</html>

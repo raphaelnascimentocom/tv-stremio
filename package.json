@@ -1,0 +1,10 @@
+{
+  "name": "tv-motor",
+  "appName": "Testar sem o Mac",
+  "version": "0.1.0",
+  "description": "Toca um filme livre direto na TV e mede.",
+  "packageType": "app",
+  "appPath": "index.html",
+  "serviceFile": "servico.js",
+  "license": "MIT"
+}
