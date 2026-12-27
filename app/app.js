@@ -291,17 +291,18 @@
         };
         return n;
     }
-    // Logotipo preto some na cena escura: mede a luz média numa cópia de 80 px, uma vez por filme.
-    var escuros = le('escuros', {});
+    // Logotipo escuro de um tom só some na cena escura e vira branco. Com desenho ou vários tons fica como veio: pintado, vira mancha.
+    // Mede luz e variação numa cópia de 80 px, uma vez por filme. A TV ignora o perfil de cor do arquivo e mede uns 15 pontos diferente do Mac.
+    var escuros = {};
     function escuro(img, id) {
-        if (escuros[id] === undefined) { escuros[id] = medeEscuro(img); guarda('escuros', escuros); }
+        if (escuros[id] === undefined) { escuros[id] = medeEscuro(img); }
         return escuros[id];
     }
     function medeEscuro(img) {
         try {
-            var c = document.createElement('canvas'), g = c.getContext('2d'), d, i, luz = 0, n = 0; c.width = 80; c.height = 31; g.drawImage(img, 0, 0, 80, 31); d = g.getImageData(0, 0, 80, 31).data;
-            for (i = 0; i < d.length; i += 4) if (d[i + 3] > 90) { luz += .21 * d[i] + .72 * d[i + 1] + .07 * d[i + 2]; n++; }
-            return n && luz / n < 105 ? 1 : 0;
+            var c = document.createElement('canvas'), g = c.getContext('2d'), d, i, l, luz = 0, quad = 0, n = 0; c.width = 80; c.height = 31; g.drawImage(img, 0, 0, 80, 31); d = g.getImageData(0, 0, 80, 31).data;
+            for (i = 0; i < d.length; i += 4) if (d[i + 3] > 90) { l = .21 * d[i] + .72 * d[i + 1] + .07 * d[i + 2]; luz += l; quad += l * l; n++; }
+            luz /= n || 1; return n && luz < 105 && Math.sqrt(quad / n - luz * luz) < 30 ? 1 : 0;
         } catch (e) { return 0; }
     }
 
