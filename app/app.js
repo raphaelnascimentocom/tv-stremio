@@ -128,8 +128,6 @@
         if (g) n += g > 14 ? -30 : g > 7 ? 0 : g >= 1.4 ? 20 : g < 0.6 ? -10 : 5;
         if (l.url) n += 20; else if (l.fontes !== null) n += l.fontes ? Math.min(40, 14 * Math.log(1 + l.fontes) / Math.LN10) - (l.fontes < 5 ? 25 : 0) : -80;
         if (l.mudo) n -= 200;
-        // H.265 saiu quadriculado nesta TV com o arquivo perfeito. Só ganha quando quase ninguém envia o H.264.
-        if (l.h265) n -= 25;
         if (/\bav1\b/i.test(tudo)) n -= 200;
         if (/\b(cam(rip)?|hdcam|telesync|hd-?ts|tsrip|telecine|screener)\b/i.test(tudo)) n -= 120;
         if (/\bdv\b|dovi|dolby.?vision/i.test(tudo)) n -= 40;
