@@ -1,4 +1,4 @@
-// App de TV para Samsung 2018 (Chromium 56): só ES5. O vídeo vem do servidor do Stremio no Mac.
+// App de TV para Samsung 2018 (Chromium 56): só ES5. A própria TV junta o torrent; o servidor do Stremio no Mac é a reserva.
 (function () {
     'use strict';
 
@@ -132,6 +132,7 @@
             cb(links, erros && erros === addons.length);
         }
         if (!faltam) { fecha(); return; }
+        achaMotor(function () {});
         addons.forEach(function (a) {
             pedeJson(a.base + '/stream/' + t.tipo + '/' + encodeURIComponent(id) + '.json', function (erro, j) {
                 if (erro) erros++;
@@ -150,15 +151,52 @@
         p.no.classList.add('largo'); return p;
     }
 
-    // ---- Mac: o servidor do Stremio baixa e entrega o arquivo ----
+    // ---- Motor: programa de fundo do app instalado, junta o torrent na memória desta TV ----
+    var MOTOR = 'http://127.0.0.1:11471', INSTALADO = location.protocol === 'file:' && !!(window.tizen && window.tizen.application && window.tizen.ApplicationControl), motorFila = null, motorFora = 0;
+    function espiaMotor(cb) { pedeJson(MOTOR + '/stats.json', function (e, j) { cb(!e && j && j.motor ? j : null); }, 1500); }
+    function achaMotor(cb) {
+        if (!INSTALADO || motorFora && Date.now() - motorFora < 600000) { cb(null); return; }
+        if (motorFila) { motorFila.push(cb); return; }
+        motorFila = [cb];
+        function fim(b) { var f = motorFila; if (!f) return; motorFila = null; motorFora = b ? 0 : Date.now(); f.forEach(function (g) { g(b); }); }
+        espiaMotor(function (j) {
+            if (j) { fim(MOTOR); return; }
+            var ini = Date.now();
+            try { window.tizen.application.launchAppControl(new window.tizen.ApplicationControl('http://tizen.org/appcontrol/operation/service'), 'RNCinema01.Motor', function () {}, function () { fim(null); }, null); } catch (e) { fim(null); return; }
+            (function espera() {
+                espiaMotor(function (k) {
+                    if (!motorFila) return;
+                    if (k) fim(MOTOR); else if (Date.now() - ini > 12000) { guardaMotor(null); fim(null); } else setTimeout(espera, 400);
+                });
+            })();
+        });
+    }
+    // O motor novo vai para a pasta privada do app e vale na próxima vez que ele ligar. Se não ligar, a cópia é apagada e volta o do pacote.
+    function guardaMotor(texto) {
+        try {
+            window.tizen.filesystem.resolve('wgt-private', function (d) {
+                try { d.deleteFile(d.fullPath + '/motor.js', grava, grava); } catch (e) { grava(); }
+                function grava() { if (texto) try { d.createFile('motor.js').openStream('w', function (s) { s.write(texto); s.close(); }, function () {}, 'UTF-8'); } catch (e) {} }
+            }, function () {}, 'rw');
+        } catch (e) {}
+    }
+    function atualizaMotor() {
+        achaMotor(function (b) {
+            if (b) espiaMotor(function (j) {
+                if (j) pede('https://raw.githubusercontent.com/raphaelnascimentocom/tv-stremio/motor/servico.js?t=' + Date.now(), function (erro, x) { var m = !erro && /ligaMotor\.versao = (\d+);/.exec(x); if (m && +m[1] > j.versao) guardaMotor(x.replace(/\nligaMotor\([^\n]*\);\s*$/, '\n')); }, 60000);
+            });
+        });
+    }
+
+    // ---- Mac: o servidor do Stremio, para quando a TV não dá conta ----
     var mac = le('mac', '192.168.0.107'), macVisto = 0, macFila = null;
     function urlMac(ip) { return 'http://' + ip + ':11470'; }
+    function testa(ip, ms, g) { pedeJson(urlMac(ip) + '/stats.json', function (e) { g(!e); }, ms); }
     function achaMac(cb) {
         if (macVisto && Date.now() - macVisto < 300000) { cb(urlMac(mac)); return; }
         if (macFila) { macFila.push(cb); return; }
         macFila = [cb];
         function fim(ip) { var f = macFila; macFila = null; if (ip) { mac = ip; macVisto = Date.now(); guarda('mac', ip); } f.forEach(function (g) { g(ip && urlMac(ip)); }); }
-        function testa(ip, ms, g) { pedeJson(urlMac(ip) + '/stats.json', function (e) { g(!e); }, ms); }
         testa(mac, 3000, function (ok) {
             if (ok) { fim(mac); return; }
             // O endereço do Mac muda quando o roteador reinicia: procura na rede de casa.
@@ -282,7 +320,6 @@
         w.onopen = function () { w.send(JSON.stringify({ type: 6, payload: { fullName: nome, serviceFile: 'servico.js' } })); setTimeout(vai, 500); };
     }
     function instala() { vaiAoModulo('instala', 'Instalar\nAbrindo o instalador'); }
-    function testaSemMac() { vaiAoModulo('motor', 'Testar sem o Mac\nAbrindo o teste'); }
 
     // ---- Início: uma parede de cartazes por vez ----
     var ALTURA = 800;
@@ -303,7 +340,7 @@
                 return { d: d, t: t };
             });
             var caixa = el('div', 'topo');
-            topo = [['Buscar', Busca], [conta ? 'Conta' : 'Entrar', Conta]].concat(NO_BREW ? [['Instalar', null, instala], ['Testar sem o Mac', null, testaSemMac]] : []).map(function (b) {
+            topo = [['Buscar', Busca], [conta ? 'Conta' : 'Entrar', Conta]].concat(NO_BREW ? [['Instalar', null, instala]] : []).map(function (b) {
                 var n = el('div', 'botao', b[0]); n.abre = b[1] ? function () { abre(new b[1]()); } : b[2];
                 clique(n, n.abre); por(caixa, n); return n;
             });
@@ -590,7 +627,7 @@
     function Player(t, parte, ep, qual) {
         var eu = this, v = el('video'), nos = false, i = 1, painel = null, some = null, laco = null, recadoTimer = null, alvo = null, buscaTimer = null, seguidas = 0, ultima = 0;
         var lista = null, faixa = null, idioma = le('idioma', 'pob'), tamanho = le('tamanho', 1), atraso = 0, tentativas = 0, fechado = false, comecou = false, velocidade = 1;
-        var links = [], base = null, vez = 0, vigia = null, carregando = false, parado = false, desde = 0, pos = 0, trocas = 0, erroEm = 0, salvo = 0;
+        var links = [], base = null, vez = 0, vigia = null, carregando = false, parado = false, desde = 0, pos = 0, trocas = 0, erroEm = 0, salvo = 0, naTv = false, peloMac = false, numeros = null;
         this.classe = 'sem-fundo no-player';
         this.no = el('section', 'player');
         var barra = el('div', 'barra'), linha = el('div', 'linha-tempo'), cheio = el('i'), tempo = el('div', 'tempo'), resta = el('div', 'falta'), fim = el('div', 'fim'), acoes = el('div', 'acoes'), legenda = el('div', 'legenda'), aviso = el('div', 'recado');
@@ -631,13 +668,18 @@
             var l = links[qual], minha = ++vez;
             comecou = false; parado = false; desde = Date.now(); clearInterval(vigia);
             if (l.url) { vai(l.url); return; }
-            recado('Procurando o Mac', true);
-            achaMac(function (b) {
+            recado('Procurando quem tem o filme', true);
+            fonte(function (b, tv) {
                 if (fechado || minha !== vez) return;
-                if (!b) { para('O Mac não respondeu. Veja se ele está ligado'); return; }
-                base = b; vai(endereco(l, b));
+                if (!b) { para(INSTALADO ? 'A TV não abriu o filme e o Mac não respondeu' : 'O Mac não respondeu. Veja se ele está ligado'); return; }
+                base = b; naTv = tv; numeros = null; vai(endereco(l, b));
                 vigia = setInterval(function () { acompanha(l, minha); }, 2000);
             });
+        }
+        // Primeiro a TV; o Mac entra no mesmo link quando ela tentou e não conseguiu.
+        function fonte(cb) {
+            function doMac() { achaMac(function (b) { cb(b, false); }); }
+            if (peloMac) doMac(); else achaMotor(function (b) { if (b) cb(b, true); else doMac(); });
         }
         function vai(u) { v.src = u; espera(true); roda(); }
         function espera(sim) { if (sim === carregando && !sim) return; carregando = sim; if (!parado) recado(sim ? 'Carregando' : '', sim); }
@@ -646,12 +688,24 @@
             pedeJson(base + '/' + l.hash + '/stats.json', function (erro, j) {
                 if (fechado || minha !== vez || !carregando || parado) return;
                 var mb = j ? (j.downloadSpeed || 0) / 1e6 : 0, passou = Date.now() - desde;
+                if (j) numeros = j;
                 if (j) recado('Carregando, ' + (j.peers || 0) + (j.peers === 1 ? ' fonte, ' : ' fontes, ') + String(mb.toFixed(1)).replace('.', ',') + ' MB/s', true);
-                if (erro && passou > 20000) macVisto = 0;
-                if (!comecou && passou > (mb > 0.1 ? 120000 : 40000)) proximo();
+                if (erro && passou > 20000 && !naTv) macVisto = 0;
+                if (!comecou && passou > (mb > 0.1 ? naTv ? 60000 : 120000 : naTv ? 30000 : 40000)) proximo();
             }, 5000);
         }
         function proximo() {
+            var minha = ++vez; clearInterval(vigia);
+            // Ninguém enviando para a TV também não envia para o Mac: aí é o link que não presta.
+            if (!naTv || peloMac || !numeros || !numeros.livres) { outro(); return; }
+            testa(mac, 3000, function (ok) {
+                if (fechado || minha !== vez) return;
+                if (!ok) { outro(); return; }
+                macVisto = Date.now(); peloMac = true; carrega(); recado('Tentando pelo Mac', true);
+            });
+        }
+        function outro() {
+            peloMac = false; naTv = false;
             if (++trocas > 4 || qual + 1 >= links.length || links[qual + 1].mudo) { v.removeAttribute('src'); v.load(); para('Nenhum link abriu. OK tenta de novo'); return; }
             qual++; carrega(); recado('Tentando outro link', true);
         }
@@ -725,7 +779,7 @@
         }
         function abreLinks() {
             if (!links.length) return;
-            painel = painelDeLinks(links, qual, function (k) { fechaPainel(); if (k === qual) return; if (v.duration && pos) parte = pos / v.duration; qual = k; trocas = 0; carrega(); });
+            painel = painelDeLinks(links, qual, function (k) { fechaPainel(); if (k === qual) return; if (v.duration && pos) parte = pos / v.duration; qual = k; trocas = 0; peloMac = false; carrega(); });
             por(eu.no, painel.no); painel.abre(); eu.no.classList.add('com-painel'); foca();
         }
         function fechaPainel() { eu.no.classList.remove('com-painel'); painel.fecha(); painel = null; mostraBarra(); }
@@ -816,5 +870,6 @@
         if (erro === 'sessao') saiDaConta();
         if ((!erro || erro === 'sessao') && atual() === inicio && !mexeu) inicio.entra();
     });
+    if (INSTALADO) setTimeout(atualizaMotor, 20000);
     window.__tvok = true;
 })();
