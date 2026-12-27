@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920">
+<title>Instalar</title>
+<style>
+html, body { margin: 0; height: 100%; background: #0e0d0c; color: #f4f1ea; font: 400 34px/1.5 Helvetica, sans-serif; }
+div { padding: 110px 96px; }
+h1 { margin: 0 0 32px; font-size: 96px; line-height: 1.1; }
+p { margin: 0; }
+pre { margin: 48px 0 0; font: 400 26px/1.5 monospace; color: #a29f99; white-space: pre-wrap; word-wrap: break-word; }
+</style>
+</head>
+<body>
+<div><h1 id="t">Instalando</h1><p id="p">Preparando</p><pre id="d"></pre></div>
+<script>
+(function () {
+    var S = 'http://127.0.0.1:8099', pronto = false;
+    function diz(id, x) { document.getElementById(id).textContent = x; }
+    function pede(metodo, url, corpo, prazo, tipo, cb) {
+        var x = new XMLHttpRequest(); x.open(metodo, url, true); x.timeout = prazo; if (tipo) x.responseType = tipo;
+        x.onloadend = function () { cb(x.status, tipo ? x.response : x.responseText); }; x.send(corpo || null);
+    }
+    function le(t) { try { return JSON.parse(t); } catch (e) { return {}; } }
+    function fim(titulo, linha, detalhe) { diz('t', titulo); diz('p', linha); diz('d', String(detalhe || '').trim().split('\n').slice(-14).join('\n')); }
+    // O programa da TV não respondeu: pergunta ao TizenBrew por quê.
+    function porque() {
+        var w = new WebSocket('ws://127.0.0.1:8081');
+        w.onopen = function () { w.send(JSON.stringify({ type: 7 })); };
+        w.onmessage = function (e) { var m = le(e.data); if (m.type === 7) { fim('Não deu para testar', 'O programa de instalação não abriu.', JSON.stringify(m.payload)); w.close(); } };
+        fim('Não deu para testar', 'O programa de instalação não abriu.', '');
+    }
+    var n = 0;
+    (function espera() {
+        pede('GET', S + '/estado', null, 3000, '', function (st, t) {
+            if (st === 200) return manda(le(t));
+            if (++n > 25) return porque();
+            setTimeout(espera, 1000);
+        });
+    })();
+    // O pacote vem do ramo `instala`; se o GitHub falhar, vem o que está junto deste módulo.
+    var NOVO = 'https://raw.githubusercontent.com/raphaelnascimentocom/tv-stremio/instala/';
+    function manda(estado, base) {
+        if (base === undefined) base = NOVO;
+        diz('p', 'Baixando o app');
+        pede('GET', base + 'cinema.wgt?t=' + Date.now(), null, 60000, 'arraybuffer', function (st, b) {
+            var a = b && new Uint8Array(b);
+            if (base && (st !== 200 || !a || a[0] !== 80)) return manda(estado, '');
+            if (st !== 200 || !a || a[0] !== 80 || a[1] !== 75) return fim('Não deu para testar', 'O app não baixou.', st + ', ' + (a ? a.length : 0) + ' bytes');
+            diz('p', 'Pedindo para a TV instalar. Pode levar dois minutos.');
+            pede('POST', S + '/instala', b, 300000, '', function (st2, t) {
+                var o = le(t); pronto = !!o.ok;
+                if (o.ok) fim('Instalado', 'Aperte OK para abrir. Da próxima vez, abra pelo ícone em Apps.', '');
+                else fim('A TV recusou', 'Mande uma foto desta tela.', (o.saida || 'sem resposta, ' + st2) + '\nNode ' + estado.node);
+            });
+        });
+    }
+    document.addEventListener('keydown', function (e) {
+        if (e.keyCode === 13 && pronto) pede('GET', S + '/abre', null, 15000, '', function (st, t) { var o = le(t); if (!o.ok) diz('p', 'Instalado. Abra pelo ícone em Apps.'); });
+    });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+{
+  "name": "tv-instala",
+  "appName": "Instalar Cinema da sala",
+  "version": "1.1.0",
+  "description": "Instala o app com ícone próprio nesta TV.",
+  "packageType": "app",
+  "appPath": "index.html",
+  "serviceFile": "servico.js",
+  "license": "MIT"
+}
