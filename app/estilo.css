@@ -1,25 +1,24 @@
 /* Alvo: Chromium 56 (Samsung 2018). Sem grid, gap, aspect-ratio, inset, clamp, backdrop-filter e oklch.
    O palco tem 1920x1080 fixos. Área segura: 96 px dos lados, 54 px em cima e embaixo. */
-@font-face { font-family: 'Titulo'; font-weight: 700; font-display: swap; src: url(https://cdn.jsdelivr.net/fontsource/fonts/sofia-sans-extra-condensed@latest/latin-700-normal.woff2) format('woff2'); }
-@font-face { font-family: 'Texto'; font-weight: 400; font-display: swap; src: url(https://cdn.jsdelivr.net/fontsource/fonts/sofia-sans@latest/latin-400-normal.woff2) format('woff2'); }
-@font-face { font-family: 'Texto'; font-weight: 600; font-display: swap; src: url(https://cdn.jsdelivr.net/fontsource/fonts/sofia-sans@latest/latin-700-normal.woff2) format('woff2'); }
+@font-face { font-family: Clother; font-weight: 400; font-display: swap; src: url(https://maratu.com.br/TRYClother-Regular.woff2) format('woff2'); }
+@font-face { font-family: Clother; font-weight: 700; font-display: swap; src: url(https://maratu.com.br/TRYClother-Bold.woff2) format('woff2'); }
 
 :root {
-    --sala: #000;            /* painel VA: preto é tela apagada */
-    --luz: #fff4de;          /* o que está em foco */
-    --penumbra: #b3a896;     /* texto de apoio */
-    --apagado: #7d7466;      /* título fora de foco */
-    --veludo: #35101b;       /* superfície de botão e painel */
-    --veludo-claro: #5a1c2e;
-    --legenda: #ffe14d;      /* a interface falando */
+    --preto: #0e0d0c;        /* o preto do Painel RN */
+    --tinta: #f4f1ea;
+    --apagado: #a29f99;      /* texto de apoio */
+    --card: #1a1918;
+    --card2: #262524;
+    --degrade: linear-gradient(135deg, #00c48c, #ffd400);
+    --legenda: #ffd400;
     --sai: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
-html, body { width: 100%; height: 100%; overflow: hidden; background: var(--sala); }
-body { font: 400 32px/1.4 'Texto', Helvetica, Arial, sans-serif; color: var(--luz); cursor: default; -webkit-user-select: none; user-select: none; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: var(--preto); }
+body { font: 400 30px/1.4 Clother, Helvetica, Arial, sans-serif; color: var(--tinta); cursor: default; -webkit-user-select: none; user-select: none; }
 
-#palco { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--sala); transform-origin: 0 0; }
+#palco { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--preto); transform-origin: 0 0; }
 #tela, #tela > section { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
 
 /* Fundo: duas imagens que se revezam. */
@@ -29,43 +28,46 @@ body { font: 400 32px/1.4 'Texto', Helvetica, Arial, sans-serif; color: var(--lu
 #veu { background: linear-gradient(to bottom, rgba(0,0,0,.72) 0, rgba(0,0,0,0) 17%), linear-gradient(to right, rgba(0,0,0,.88) 0, rgba(0,0,0,.62) 34%, rgba(0,0,0,0) 72%), linear-gradient(to top, #000 0, rgba(0,0,0,.92) 22%, rgba(0,0,0,0) 62%); }
 .sem-fundo #fundo, .sem-fundo #veu { visibility: hidden; }
 
-/* A fala: legenda de cinema com o que está em foco. */
-#fala {
-    position: absolute; left: 260px; width: 1400px; bottom: 54px; text-align: center; white-space: pre-line;
-    font-weight: 600; font-size: 40px; line-height: 1.25; color: var(--legenda);
-    text-shadow: 3px 0 0 #000, -3px 0 0 #000, 0 3px 0 #000, 0 -3px 0 #000, 2px 2px 0 #000, -2px 2px 0 #000, 2px -2px 0 #000, -2px -2px 0 #000;
-}
-.depois { position: absolute; left: 96px; bottom: 56px; }
-#relogio { position: absolute; right: 96px; top: 60px; font-size: 32px; color: var(--luz); text-shadow: 0 0 10px #000, 0 0 4px #000, 0 0 2px #000; font-variant-numeric: tabular-nums; }
+/* A fala: nome e fatos do que está em foco. No início ela mora na faixa. */
+#fala { position: absolute; left: 96px; width: 1300px; bottom: 54px; white-space: pre-line; font-weight: 700; font-size: 34px; line-height: 1.25; color: var(--tinta); }
+.no-inicio #fala { left: 96px; top: 40px; bottom: auto; width: 1180px; height: 140px; overflow: hidden; font-weight: 400; font-size: 32px; line-height: 44px; color: var(--preto); }
+.no-inicio #fala::first-line { font-weight: 700; font-size: 72px; line-height: 88px; letter-spacing: -0.04em; }
+.no-inicio #relogio { color: var(--preto); text-shadow: none; }
+.depois { position: absolute; left: 96px; bottom: 40px; }
+#relogio { position: absolute; right: 96px; top: 60px; font-size: 32px; color: var(--tinta); font-weight: 700; text-shadow: 0 0 8px #000; font-variant-numeric: tabular-nums; }
 .no-player #relogio { display: none; }
 
-h1, h2, .nome { font-family: 'Titulo', 'Arial Narrow', Helvetica, sans-serif; font-weight: 700; letter-spacing: -0.01em; line-height: 1; }
-.rotulo { font-size: 32px; font-weight: 600; line-height: 1.3; color: var(--penumbra); }
-.fatos { font-size: 32px; color: var(--penumbra); }
+h1, h2, .nome { font-weight: 700; letter-spacing: -0.04em; line-height: 1; }
+.rotulo { font-size: 30px; font-weight: 700; line-height: 1.3; color: var(--apagado); }
+.fatos { font-size: 32px; color: var(--apagado); }
 .fatos span { margin-right: 32px; }
 
-/* Botão: apagado é veludo, em foco é luz. */
+/* Botão: em foco leva o degradê do ícone. */
 .botao {
     display: inline-block; min-width: 88px; height: 80px; padding: 0 36px; margin-right: 20px; border-radius: 40px; vertical-align: top;
-    font-size: 32px; font-weight: 600; line-height: 78px; text-align: center; white-space: nowrap; color: var(--luz); background: var(--veludo);
+    font-size: 32px; font-weight: 700; line-height: 78px; text-align: center; white-space: nowrap; color: var(--tinta); background: var(--card2);
     transition: transform 140ms var(--sai);
 }
-.botao.foco { background: var(--luz); color: #000; transform: scale(1.06); }
-.botao.ligado { background: var(--veludo-claro); }
-.botao.ligado.foco { background: var(--luz); }
+.botao.foco, .botao.ligado.foco { background: var(--degrade); color: var(--preto); transform: scale(1.06); }
+.botao.ligado { background: #3a3836; }
 
 /* Cartaz */
-.cartaz { position: absolute; top: 0; overflow: hidden; border-radius: 6px; background: var(--veludo); opacity: .42; transform-origin: 50% 0; transition: opacity 140ms linear, transform 140ms var(--sai); }
+.cartaz { position: absolute; top: 0; overflow: hidden; border-radius: 24px; background: var(--card2); opacity: .5; transform-origin: 50% 0; transition: opacity 140ms linear, transform 140ms var(--sai); }
 .cartaz img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
-.cartaz .nome { position: absolute; left: 14px; right: 14px; top: 18px; font-size: 40px; }
+.cartaz .nome { position: absolute; left: 24px; right: 24px; top: 28px; font-size: 40px; line-height: 1.05; }
+.moldura { position: absolute; border-radius: 34px; background: var(--degrade); opacity: 0; z-index: 1; }
+.moldura.acesa { opacity: 1; will-change: transform; }
 .cartaz.foco { opacity: 1; transform: scale(1.09); z-index: 2; }
 .andou { position: absolute; left: 0; bottom: 0; height: 10px; width: 100%; background: rgba(0,0,0,.72); }
-.andou i { display: block; height: 10px; width: 100%; transform-origin: 0 0; background: var(--legenda); }
+.andou i { display: block; height: 10px; width: 100%; transform-origin: 0 0; background: linear-gradient(to right, #00c48c, #ffd400); }
 .trilho { position: absolute; left: 0; top: 0; transition: transform 200ms var(--sai); }
 .janela { position: absolute; overflow: hidden; }
 
-.topo { position: absolute; left: 96px; top: 54px; white-space: nowrap; }
-.topo .botao { height: 64px; line-height: 62px; border-radius: 32px; font-size: 30px; padding: 0 30px; }
+/* Faixa do topo, de ponta a ponta, como no painel. */
+.faixa { position: absolute; left: 0; top: 0; width: 1920px; height: 210px; border-radius: 0 0 56px 56px; background: var(--degrade); }
+.topo { position: absolute; right: 236px; top: 46px; white-space: nowrap; }
+.topo .botao { height: 64px; line-height: 62px; border-radius: 32px; font-size: 28px; padding: 0 30px; margin: 0 0 0 16px; background: var(--preto); }
+.topo .botao.foco { background: var(--tinta); }
 
 /* Início: só cartazes grandes no escuro. */
 .parede .linha { position: absolute; left: 0; width: 1920px; }
@@ -73,70 +75,70 @@ h1, h2, .nome { font-family: 'Titulo', 'Arial Narrow', Helvetica, sans-serif; fo
 .parede .prateleiras { position: absolute; left: 0; top: 0; width: 1920px; transition: transform 220ms var(--sai); }
 
 /* Ficha */
-.ficha h1 { position: absolute; left: 96px; bottom: 690px; width: 1200px; font-size: 132px; line-height: .94; }
+.ficha h1 { position: absolute; left: 96px; bottom: 690px; width: 1240px; font-size: 104px; line-height: 1; }
 .ficha .fatos { position: absolute; left: 96px; top: 416px; }
-.ficha .frase { position: absolute; left: 96px; top: 476px; width: 1080px; font-size: 36px; }
+.ficha .frase { position: absolute; left: 96px; top: 476px; width: 1080px; font-size: 34px; }
 .ficha .acoes { position: absolute; left: 96px; top: 620px; white-space: nowrap; }
-.ficha.serie h1 { bottom: 806px; font-size: 112px; }
+.ficha.serie h1 { bottom: 806px; font-size: 92px; }
 .ficha.serie .fatos { top: 292px; }
 .ficha.serie .frase { top: 350px; }
 .ficha.serie .acoes { top: 496px; }
 .ficha .temporadas { position: absolute; left: 96px; top: 640px; white-space: nowrap; }
 .ficha .temporadas .botao { height: 64px; line-height: 62px; border-radius: 32px; font-size: 30px; padding: 0 28px; margin-right: 12px; }
-.episodio { position: absolute; top: 14px; width: 400px; height: 160px; padding: 18px 24px; border-radius: 6px; background: var(--veludo); overflow: hidden; transition: transform 140ms var(--sai); }
-.episodio b { display: block; font-size: 32px; font-weight: 600; line-height: 1.3; font-variant-numeric: tabular-nums; }
-.episodio span { display: block; max-height: 80px; overflow: hidden; font-size: 28px; line-height: 40px; color: var(--penumbra); }
-.episodio.foco { background: var(--luz); color: #000; transform: scale(1.05); }
-.episodio.foco span { color: #3b342a; }
+.episodio { position: absolute; top: 14px; width: 400px; height: 160px; padding: 18px 26px; border-radius: 24px; background: var(--card2); overflow: hidden; transition: transform 140ms var(--sai); }
+.episodio b { display: block; font-size: 32px; font-weight: 700; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.episodio span { display: block; max-height: 80px; overflow: hidden; font-size: 28px; line-height: 40px; color: var(--apagado); }
+.episodio.foco { background: var(--degrade); color: var(--preto); transform: scale(1.05); }
+.episodio.foco span { color: var(--preto); }
 .episodio .andou { background: rgba(255,255,255,.14); }
 .episodio.foco .andou { background: rgba(0,0,0,.2); }
 .episodio.foco .andou i { background: #000; }
 
 /* Painel lateral: links e legenda */
-.painel { position: absolute; right: 0; top: 0; width: 720px; height: 1080px; padding: 72px 96px 0 56px; background: #1a070d; transform: translateX(720px); transition: transform 220ms var(--sai); z-index: 5; }
+.painel { position: absolute; right: 0; top: 0; width: 720px; height: 1080px; padding: 72px 96px 0 56px; background: var(--card); transform: translateX(720px); transition: transform 220ms var(--sai); z-index: 5; }
 .painel.largo { width: 900px; transform: translateX(900px); }
 .painel.aberto, .painel.largo.aberto { transform: none; }
-.painel h2 { font-size: 72px; margin: 0 0 32px 28px; }
+.painel h2 { font-size: 60px; margin: 0 0 32px 28px; }
 .opcao { height: 84px; padding: 0 28px; border-radius: 42px; font-size: 32px; line-height: 84px; white-space: nowrap; overflow: hidden; font-variant-numeric: tabular-nums; }
-.opcao em { float: right; font-style: normal; color: var(--penumbra); }
-.opcao.escolhida { color: var(--legenda); font-weight: 600; }
-.opcao.foco { background: var(--luz); color: #000; }
-.opcao.foco em { color: #3b342a; }
+.opcao em { float: right; font-style: normal; color: var(--apagado); }
+.opcao.escolhida { color: var(--legenda); font-weight: 700; }
+.opcao.foco { background: var(--degrade); color: var(--preto); }
+.opcao.foco em { color: var(--preto); }
 .opcao.separa { margin-top: 28px; }
 
 /* Busca */
-.digitado { position: absolute; left: 96px; top: 54px; width: 1500px; height: 110px; font-size: 104px; line-height: 110px; white-space: nowrap; overflow: hidden; }
-.digitado i { display: inline-block; width: 6px; height: 84px; margin-left: 10px; vertical-align: -10px; background: var(--legenda); }
+.digitado { position: absolute; left: 96px; top: 54px; width: 1500px; height: 110px; font-size: 88px; line-height: 110px; white-space: nowrap; overflow: hidden; }
+.digitado i { display: inline-block; width: 6px; height: 84px; margin-left: 10px; vertical-align: -10px; background: #00c48c; }
 .teclado { position: absolute; left: 96px; top: 210px; width: 560px; }
-.letra { float: left; width: 84px; height: 84px; margin: 0 8px 8px 0; border-radius: 42px; font-size: 38px; font-weight: 600; line-height: 82px; text-align: center; transition: transform 120ms var(--sai); }
+.letra { float: left; width: 84px; height: 84px; margin: 0 8px 8px 0; border-radius: 42px; font-size: 38px; font-weight: 700; line-height: 82px; text-align: center; transition: transform 120ms var(--sai); }
 .letra.larga { width: 268px; font-size: 30px; }
-.letra.foco { background: var(--luz); color: #000; transform: scale(1.08); }
+.letra.foco { background: var(--degrade); color: var(--preto); transform: scale(1.08); }
 .achados { position: absolute; left: 736px; top: 190px; width: 1184px; height: 726px; overflow: hidden; }
 
 /* Conta */
-.conta h1 { position: absolute; left: 96px; top: 300px; font-size: 132px; }
+.conta h1 { position: absolute; left: 96px; top: 316px; font-size: 104px; }
 .conta p { position: absolute; left: 96px; top: 456px; width: 1000px; font-size: 36px; }
-.conta .codigo { position: absolute; left: 96px; top: 560px; font-size: 220px; letter-spacing: 0.08em; color: var(--legenda); }
+.conta .codigo { position: absolute; left: 96px; top: 560px; font-size: 200px; letter-spacing: 0.06em; color: var(--tinta); }
 .conta .botao { position: absolute; left: 96px; top: 560px; }
-.conta .qr { position: absolute; right: 200px; top: 320px; width: 440px; height: 440px; padding: 24px; border-radius: 6px; background: #fff; }
+.conta .qr { position: absolute; right: 200px; top: 320px; width: 440px; height: 440px; padding: 24px; border-radius: 32px; background: #fff; }
 
 /* Player */
 .player { background: #000; }
 .player video { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: #000; }
 .barra { position: absolute; left: 0; bottom: 0; width: 1920px; height: 420px; background: linear-gradient(to top, rgba(0,0,0,.94) 0, rgba(0,0,0,.8) 55%, rgba(0,0,0,0) 100%); opacity: 0; transition: opacity 160ms linear; }
 .barra.visivel { opacity: 1; }
-.barra h2 { position: absolute; left: 96px; top: 96px; font-size: 64px; width: 1100px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.barra .fim { position: absolute; right: 96px; top: 112px; color: var(--penumbra); font-variant-numeric: tabular-nums; }
+.barra h2 { position: absolute; left: 96px; top: 100px; font-size: 54px; line-height: 1.2; width: 1100px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.barra .fim { position: absolute; right: 96px; top: 112px; color: var(--apagado); font-variant-numeric: tabular-nums; }
 .linha-tempo { position: absolute; left: 96px; top: 184px; width: 1728px; height: 12px; border-radius: 6px; background: rgba(255,244,222,.24); overflow: hidden; }
-.linha-tempo i { display: block; width: 100%; height: 12px; background: var(--legenda); transform-origin: 0 0; transform: scaleX(0); }
-.barra .tempo { position: absolute; left: 96px; top: 206px; font-size: 34px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.barra .falta { position: absolute; right: 96px; top: 206px; font-size: 34px; color: var(--penumbra); font-variant-numeric: tabular-nums; }
+.linha-tempo i { display: block; width: 100%; height: 12px; background: linear-gradient(to right, #00c48c, #ffd400); transform-origin: 0 0; transform: scaleX(0); }
+.barra .tempo { position: absolute; left: 96px; top: 206px; font-size: 34px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.barra .falta { position: absolute; right: 96px; top: 206px; font-size: 34px; color: var(--apagado); font-variant-numeric: tabular-nums; }
 .barra .acoes { position: absolute; left: 0; width: 1920px; top: 290px; text-align: center; }
 .barra .acoes .botao { height: 72px; line-height: 70px; margin: 0 10px; }
-.legenda { position: absolute; left: 160px; width: 1600px; bottom: 60px; text-align: center; white-space: pre-line; font-weight: 600; font-size: 54px; line-height: 1.25; color: var(--legenda);
+.legenda { position: absolute; left: 160px; width: 1600px; bottom: 60px; text-align: center; white-space: pre-line; font-weight: 700; font-size: 54px; line-height: 1.25; color: var(--legenda);
     text-shadow: 3px 0 0 #000, -3px 0 0 #000, 0 3px 0 #000, 0 -3px 0 #000, 2px 2px 0 #000, -2px 2px 0 #000, 2px -2px 0 #000, -2px -2px 0 #000; }
 .barra.visivel ~ .legenda { bottom: 346px; }
 .com-painel .legenda { left: 60px; width: 1080px; }
-.recado { position: absolute; left: 0; width: 1920px; top: 72px; text-align: center; font-size: 40px; font-weight: 600; text-shadow: 0 0 14px #000, 0 0 4px #000; }
+.recado { position: absolute; left: 0; width: 1920px; top: 72px; text-align: center; font-size: 40px; font-weight: 700; text-shadow: 0 0 14px #000, 0 0 4px #000; }
 
 @media (prefers-reduced-motion: reduce) { * { transition-duration: 1ms !important; } }

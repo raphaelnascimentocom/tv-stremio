@@ -17,6 +17,7 @@
 <script>
 // Arranque: abre na hora com a cópia guardada na TV e busca a versão nova para a próxima vez.
 // Sem cópia (ou se a cópia quebrou no arranque passado), usa os arquivos desta versão do módulo.
+// No app instalado (file://) eles vêm juntos em base.js, porque ali não há servidor.
 (function () {
     var NOMES = ['estilo.css', 'dados.js', 'app.js'], NOVO = 'https://raw.githubusercontent.com/raphaelnascimentocom/tv-stremio/app/app/';
     function le(k) { try { return localStorage.getItem('tvapp.' + k); } catch (e) { return null; } }
@@ -40,6 +41,11 @@
     var salvo = le('pacote'), pacote = null;
     try { pacote = JSON.parse(salvo); } catch (e) {}
     if (pacote && pacote.length === 3) { roda(pacote); setTimeout(function () { atualiza(salvo); }, 8000); return; }
+    if (location.protocol === 'file:') {
+        var b = document.createElement('script'); b.src = 'base.js';
+        b.onload = function () { roda(window.__base); setTimeout(function () { atualiza(null); }, 8000); };
+        document.head.appendChild(b); return;
+    }
     (function tenta() { baixa('', function (p) { if (p) { roda(p); setTimeout(function () { atualiza(null); }, 8000); } else setTimeout(tenta, 3000); }); })();
 })();
 </script>

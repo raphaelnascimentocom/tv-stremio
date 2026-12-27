@@ -235,15 +235,18 @@
         var eu = this, passo = op.w + op.vao;
         this.i = 0; this.n = ids.length;
         this.no = el('div', 'janela');
-        this.no.style.cssText = 'left:0;width:' + (op.largura || 1920) + 'px;top:' + op.topo + 'px;height:' + (op.h + 2 * op.folga) + 'px';
+        this.no.style.cssText = 'left:0;width:' + (op.largura || 1920) + 'px;top:' + op.topo + 'px;height:' + (op.h * (op.moldura ? 1.09 : 1) + 2 * op.folga) + 'px';
         this.fita = el('div', 'trilho'); this.fita.style.top = op.folga + 'px';
         por(this.no, this.fita);
         this.itens = ids.map(function (id, k) { var c = op.faz(id, op.margem + k * passo, k); clique(c, function () { op.clicou(k); }); por(eu.fita, c); return c; });
+        var moldura = op.moldura && el('div', 'moldura');
+        if (moldura) { moldura.style.cssText = 'left:-' + (op.w * 0.045 + 8) + 'px;top:-8px;width:' + (op.w * 1.09 + 16) + 'px;height:' + (op.h * 1.09 + 16) + 'px'; por(this.fita, moldura); }
         var max = Math.max(0, op.margem * 2 + ids.length * passo - op.vao - (op.largura || 1920));
-        this.apaga = function () { eu.itens[eu.i].classList.remove('foco'); };
+        this.apaga = function () { eu.itens[eu.i].classList.remove('foco'); if (moldura) moldura.classList.remove('acesa'); };
         this.vai = function (i, foco) {
             eu.i = limita(i, 0, eu.n - 1);
             eu.fita.style.transform = 'translateX(' + -Math.min(max, eu.i * passo) + 'px)';
+            if (moldura) { moldura.style.transform = 'translateX(' + (op.margem + eu.i * passo) + 'px)'; moldura.classList.toggle('acesa', !!foco); }
             eu.itens.forEach(function (c, k) {
                 c.classList.toggle('foco', !!foco && k === eu.i);
                 if (c.acende && Math.abs(k - eu.i) < op.visiveis) c.acende();
@@ -272,15 +275,15 @@
     var ALTURA = 800;
     function Inicio() {
         var eu = this, L, linha = 0, col = {}, noTopo = -1, topo = [], trilhos = [], fita, prox, sair = 0;
-        this.classe = 'sem-fundo';
+        this.classe = 'sem-fundo no-inicio';
         this.no = el('section', 'parede');
         this.entra = function () {
             L = linhas(); if (!L[linha]) linha = 0; linha = limita(linha, 0, L.length - 1);
             eu.no.textContent = '';
             fita = el('div', 'prateleiras'); prox = el('div', 'rotulo depois');
             trilhos = L.map(function (x, l) {
-                var d = el('div', 'linha'); d.style.top = 150 + l * ALTURA + 'px';
-                var t = new Trilho(x.ids, { w: 400, h: 600, vao: 48, margem: 96, folga: 34, topo: 40, visiveis: 6,
+                var d = el('div', 'linha'); d.style.top = 236 + l * ALTURA + 'px';
+                var t = new Trilho(x.ids, { w: 400, h: 600, vao: 48, margem: 96, folga: 34, topo: 30, visiveis: 6, moldura: true,
                     faz: function (id, px) { return cartaz(titulo(id), px, 400, 600, x.continuar); },
                     clicou: function (k) { noTopo = -1; linha = l; col[x.nome] = k; foca(); abreFicha(); } });
                 por(fita, por(d, el('div', 'rotulo', x.nome), t.no));
@@ -292,14 +295,13 @@
                 clique(n, n.abre); por(caixa, n); return n;
             });
             topo.caixa = caixa;
-            por(eu.no, fita, prox, caixa);
+            por(eu.no, fita, prox, el('div', 'faixa'), caixa);
             foca();
         };
         function coluna() { return limita(col[L[linha].nome] || 0, 0, L[linha].ids.length - 1); }
         function abreFicha() { abre(new Ficha(titulo(L[linha].ids[coluna()]))); }
         function foca() {
             topo.forEach(function (n, k) { n.classList.toggle('foco', k === noTopo); });
-            topo.caixa.style.opacity = linha ? 0 : 1;
             prox.textContent = linha < L.length - 1 ? L[linha + 1].nome : '';
             fita.style.transform = 'translateY(' + -linha * ALTURA + 'px)';
             trilhos.forEach(function (x, l) {
@@ -308,7 +310,7 @@
                 if (Math.abs(l - linha) < 2) x.t.vai(col[L[l].nome] || 0, l === linha && noTopo < 0);
                 else x.t.apaga();
             });
-            if (noTopo >= 0) { diz(''); return; }
+            if (noTopo >= 0) { diz('Cinema da sala'); return; }
             var t = titulo(L[linha].ids[coluna()]), a = L[linha].continuar && andou(t.id);
             diz(t.nome + '\n' + (a ? (a.t ? episodioDe(a) + ', faltam ' : 'Faltam ') + falta(t) : fatos(t).join(', ')));
         }
@@ -599,6 +601,7 @@
             comeca(); laco = setInterval(pinta, 200); buscaLegendas();
         };
         this.sai = function () { if (fechado) return; fechado = true; salva(); clearInterval(laco); clearInterval(vigia); clearTimeout(some); clearTimeout(buscaTimer); clearTimeout(recadoTimer); v.pause(); v.removeAttribute('src'); v.load(); };
+        this.esconde = function () { salva(); v.pause(); mostraBarra(); };
         function salva() { if (v.duration && comecou) { salvo = Date.now(); t.min = t.min || Math.round(v.duration / 60); salvaAndamento(t, v.currentTime / v.duration, ep); } }
 
         // Abre o melhor link. Se ele não anda, passa para o próximo sozinho.
@@ -789,6 +792,9 @@
         if (k === OK || (k >= 37 && k <= 40)) { e.preventDefault(); if (k === OK && e.repeat) return; t.tecla(k); }
         else if (VOLTAR.indexOf(k) >= 0) { e.preventDefault(); if (!(t.volta && t.volta())) volta(); }
     });
+    // App instalado: o TizenBrew não está ali para registrar as teclas de mídia nem para segurar o app aberto.
+    if (window.tizen && window.tizen.tvinputdevice) ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaRewind', 'MediaFastForward'].forEach(function (n) { try { window.tizen.tvinputdevice.registerKey(n); } catch (e) {} });
+    document.addEventListener('visibilitychange', function () { var t = atual(); if (document.hidden && t && t.esconde) t.esconde(); });
     window.addEventListener('beforeunload', function () { var t = atual(); if (t && t.sai) t.sai(); });
 
     monta();
