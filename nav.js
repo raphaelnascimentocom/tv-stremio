@@ -22,7 +22,7 @@
     var ESQ = 37, CIMA = 38, DIR = 39, BAIXO = 40, OK = 13, VOLTAR = 10009;
 
     var estilo = document.createElement('style');
-    estilo.textContent = 'body.tv-barra #controlbar.hidden{transform:none !important}#controlbar .control.tv-foco .icon{opacity:1 !important}#controlbar .popup li.tv-foco,#controlbar .popup .tv-foco{background:rgba(140,108,255,.35) !important}#toast-container .toast-message:after{content:"Aperte Voltar para fechar";display:block;margin-top:.6rem;font-size:.9rem;font-weight:600;opacity:.85}.bottom-notification{display:none !important}.tv-foco{outline:4px solid #8c6cff !important;outline-offset:3px !important;border-radius:12px;box-shadow:0 0 0 8px rgba(140,108,255,.25) !important;}';
+    estilo.textContent = 'body.tv-barra #controlbar.hidden{transform:none !important}body.tv-barra .subtitles-container.hidden{bottom:calc(8rem + 1rem) !important}#controlbar .control.tv-foco .icon{opacity:1 !important}#controlbar .popup li.tv-foco,#controlbar .popup .tv-foco{background:rgba(140,108,255,.35) !important}#controlbar #subIcon.ng-hide{display:flex !important}#toast-container .toast-message:after{content:"Aperte Voltar para fechar";display:block;margin-top:.6rem;font-size:.9rem;font-weight:600;opacity:.85}.bottom-notification{display:none !important}.tv-foco{outline:4px solid #8c6cff !important;outline-offset:3px !important;border-radius:12px;box-shadow:0 0 0 8px rgba(140,108,255,.25) !important;}';
     function poeEstilo() {
         var alvo = document.head || document.documentElement;
         if (alvo) { alvo.appendChild(estilo); relato('estilo ok'); }
@@ -209,6 +209,10 @@
             ['error', 'warning', 'success'].forEach(function (tipo) {
                 var original = t[tipo];
                 t[tipo] = function (msg, titulo, op) {
+                    // No player, quem fala de legenda é o recado(): a busca repete sozinha e estes dois avisos
+                    // apareciam até com a legenda funcionando.
+                    var tr = inj.get('$filter')('translate');
+                    if (noPlayer() && (titulo === tr('ERR_SUBS_LOADING_TITLE') || String(msg).indexOf(tr('WARN_FOLLOWING_SUB_ADDONS_FAILED')) === 0)) return {};
                     if (op && op.timeOut > 10000) op.timeOut = 10000;
                     return original.call(t, msg, titulo, op);
                 };
@@ -332,6 +336,124 @@
         clearInterval(tempoAtualiza); tempoAtualiza = null;
     }
 
+    // ---- Legenda ----
+    // Com o torrent baixando, a internet da casa leva até 20 s pra abrir uma conexão. O Stremio desiste
+    // da lista de legendas em 10 s e esconde o botão; e se a lista chega depois de o vídeo começar, ele
+    // não escolhe idioma nenhum. Aqui: o botão fica sempre, a busca repete e o idioma é escolhido.
+    var PORTUGUES = ['pob', 'por'];
+    try {
+        if (!localStorage.getItem('subsLang')) localStorage.setItem('subsLang', PORTUGUES[0]);
+        // Uma vez só: tira o inglês padrão e o "desligada" que dois OK seguidos no botão gravavam.
+        if (!localStorage.getItem('tvLegendaPt')) {
+            localStorage.setItem('tvLegendaPt', '1');
+            var guardada = localStorage.getItem('subtitles');
+            if (!guardada || guardada === 'eng') localStorage.setItem('subtitles', PORTUGUES[0]);
+        }
+    } catch (e) {}
+
+    var caixaRecado = null, recadoTimer = null;
+    function recado(texto, ms) {
+        if (!caixaRecado) {
+            caixaRecado = document.createElement('div');
+            caixaRecado.style.cssText = 'position:fixed;left:50%;top:170px;transform:translateX(-50%);z-index:100000;pointer-events:none;' +
+                'background:rgba(20,16,48,.92);border-radius:18px;padding:18px 32px;color:#fff;font:600 28px/1.3 sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.5)';
+        }
+        if (!caixaRecado.parentNode) document.body.appendChild(caixaRecado);
+        caixaRecado.textContent = texto;
+        caixaRecado.style.display = 'block';
+        clearTimeout(recadoTimer);
+        recadoTimer = setTimeout(function () { caixaRecado.style.display = 'none'; }, ms || 3000);
+    }
+
+    function escopoPlayer() {
+        try {
+            var sc = angular.element(document.querySelector('#controlbar')).scope();
+            return sc && sc.selected && sc.changeSubtitles ? sc : null;
+        } catch (e) { return null; }
+    }
+    function temLista(sc) {
+        var l = sc.selected.subtitles, emb = sc.player && sc.player.subtitles;
+        return !!((l && l.all && l.all.length) || (emb && emb.length));
+    }
+
+    var busca = { sel: null }, TENTATIVAS = 8;
+    function vigiarLegenda() {
+        var sc = noPlayer() ? escopoPlayer() : null, sel = sc && sc.selected;
+        if (!sel || !sel.loaded || !sel.item || !sel.stream) { busca = { sel: null }; return; }
+        if (busca.sel !== sel) busca = { sel: sel, proxima: Date.now() + 4000, n: 0, pedindo: false, chegou: 0, escolheu: false, querMenu: false };
+        var b = busca;
+        if (temLista(sc)) {
+            if (!b.chegou) b.chegou = Date.now();
+            if (b.querMenu) { b.querMenu = false; if (nosControles && atual && atual.id === 'subIcon') { recado('Legendas encontradas', 1500); abrirMenu(atual); } }
+            escolherIdioma(sc, b);
+            return;
+        }
+        if (b.pedindo || b.n >= TENTATIVAS || Date.now() < b.proxima) return;
+        b.pedindo = true; b.n++;
+        try {
+            var inj = angular.element(document.body).injector();
+            inj.get('Subtitles').get(sel.item, sel.stream, function (erro, lista) {
+                b.pedindo = false; b.proxima = Date.now() + 3000;
+                if (busca !== b || temLista(sc)) return;
+                if (lista && lista.all && lista.all.length) {
+                    sel.subtitles = lista;
+                    inj.get('player').setSubtitleHandle(lista);
+                    sc.$applyAsync();
+                } else if (b.n >= TENTATIVAS && b.querMenu) {
+                    b.querMenu = false;
+                    recado('Nenhuma legenda encontrada para este vídeo', 5000);
+                }
+            });
+        } catch (e) { b.pedindo = false; b.proxima = Date.now() + 3000; }
+    }
+    setInterval(vigiarLegenda, 1000);
+
+    // O Stremio escolhe o idioma quando o vídeo começa; se a lista ainda não tinha chegado, fica sem.
+    function escolherIdioma(sc, b) {
+        if (b.escolheu || Date.now() - b.chegou < 2500) return;
+        b.escolheu = true;
+        var l = sc.selected.subtitles, salvo = null, padrao = null;
+        try { salvo = localStorage.getItem('subtitles'); padrao = localStorage.getItem('subsLang'); } catch (e) {}
+        if (salvo === '' || sc.subtitles.lang || sc.subtitles.embeddedId || !l || !l.all) return; // desligada por ele, ou já escolhida
+        var ordem = [salvo, padrao].concat(PORTUGUES, 'eng');
+        for (var i = 0; i < ordem.length; i++) {
+            if (ordem[i] && l.forLang(ordem[i]).length) { sc.changeSubtitles({ lang: ordem[i] }); sc.$applyAsync(); return; }
+        }
+    }
+
+    // Escolheu um idioma: diz na tela que está carregando e quando ficou pronta.
+    var esperaLegenda = null;
+    function acompanharLegenda(nome) {
+        var inicio = Date.now();
+        clearInterval(esperaLegenda);
+        recado('Carregando legenda: ' + nome, 60000);
+        esperaLegenda = setInterval(function () {
+            var sc = noPlayer() ? escopoPlayer() : null, l = sc && sc.selected.subtitles;
+            var pronta = l && l.trackForTime && l.current, passou = Date.now() - inicio;
+            if (sc && !pronta && passou < 45000) return;
+            clearInterval(esperaLegenda);
+            if (sc) recado(pronta ? 'Legenda: ' + nome : 'A legenda não carregou. Tente outra da lista', pronta ? 2000 : 5000);
+            else recado('', 1);
+        }, 300);
+    }
+
+    // Abre o menu de um controle com o foco no que já está escolhido. No de legenda, o primeiro item é o
+    // liga/desliga: começar nele fazia um segundo OK desligar a legenda de todos os vídeos seguintes.
+    function abrirMenu(controle) {
+        fecharPopups();
+        controle.classList.add('active');
+        var alvo = controle.querySelector('.listing li.selected') || controle.querySelector('.listing li');
+        if (!alvo) { var itens = candidatosPlayer(); alvo = itens.length ? itens[0].el : null; }
+        if (alvo) marcar(alvo);
+        rolarMenu();
+    }
+    function rolarMenu() {
+        var lista = atual && atual.closest && atual.closest('.listing');
+        if (!lista) return;
+        var r = atual.getBoundingClientRect(), rl = lista.getBoundingClientRect();
+        lista.scrollTop += r.top - rl.top - (rl.height - r.height) / 2;
+    }
+
     function teclaPlayer(e) {
         var k = e.keyCode;
         if (MIDIA[k]) {
@@ -364,15 +486,16 @@
             if (!atual) return true;
             var acao = atual.getAttribute('ng-click');
             if (atual.classList.contains('control') && !acao) {
-                var abrir = !atual.classList.contains('active');
-                fecharPopups();
-                if (abrir) {
-                    atual.classList.add('active');
-                    var itens = candidatosPlayer();
-                    if (itens.length) marcar(itens[0].el);
-                }
+                var sc = atual.id === 'subIcon' ? escopoPlayer() : null;
+                if (sc && !temLista(sc)) {
+                    recado('Procurando legendas...', 60000);
+                    busca.querMenu = true; busca.n = 0;
+                } else if (atual.classList.contains('active')) fecharPopups();
+                else abrirMenu(atual);
             } else {
+                var idioma = atual.tagName === 'LI' && atual.closest('#subtitleMenu') ? atual.textContent.trim() : '';
                 atual.click();
+                if (idioma) acompanharLegenda(/^\d+$/.test(idioma) ? 'versão ' + idioma : idioma);
                 if (atual.tagName === 'LI' || atual.classList.contains('player-setting')) {
                     var dono = atual.closest('.control');
                     fecharPopups();
@@ -382,6 +505,7 @@
             return true;
         }
         mover(k, candidatosPlayer());
+        rolarMenu();
         return true;
     }
 
