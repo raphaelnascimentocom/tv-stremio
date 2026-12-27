@@ -271,16 +271,18 @@
         mostra(atual());
     }
 
-    // ---- Instalar com ícone próprio ----
-    // Só dentro do TizenBrew: liga o programa do módulo `instala` e abre a página dele, sem digitar o nome do módulo na TV.
-    var NO_BREW = location.protocol === 'http:' && location.port === '8081', INSTALA = 'gh/raphaelnascimentocom/tv-stremio@instala', indo = false;
-    function instala() {
-        if (indo) return; indo = true; diz('Instalar\nAbrindo o instalador');
-        function vai() { clearTimeout(limite); location.href = 'http://127.0.0.1:8081/module/' + encodeURIComponent(INSTALA) + '/index.html'; }
-        var limite = setTimeout(vai, 5000), w;
+    // ---- Módulos do TizenBrew ----
+    // Só dentro do TizenBrew: liga o programa de um módulo do mesmo repositório e abre a página dele, sem digitar o nome na TV.
+    var NO_BREW = location.protocol === 'http:' && location.port === '8081', indo = false;
+    function vaiAoModulo(ramo, frase) {
+        if (indo) return; indo = true; diz(frase);
+        var nome = 'gh/raphaelnascimentocom/tv-stremio@' + ramo, w, limite = setTimeout(vai, 5000);
+        function vai() { clearTimeout(limite); location.href = 'http://127.0.0.1:8081/module/' + encodeURIComponent(nome) + '/index.html'; }
         try { w = new WebSocket('ws://127.0.0.1:8081'); } catch (e) { return; }
-        w.onopen = function () { w.send(JSON.stringify({ type: 6, payload: { fullName: INSTALA, serviceFile: 'servico.js' } })); setTimeout(vai, 500); };
+        w.onopen = function () { w.send(JSON.stringify({ type: 6, payload: { fullName: nome, serviceFile: 'servico.js' } })); setTimeout(vai, 500); };
     }
+    function instala() { vaiAoModulo('instala', 'Instalar\nAbrindo o instalador'); }
+    function testaSemMac() { vaiAoModulo('motor', 'Testar sem o Mac\nAbrindo o teste'); }
 
     // ---- Início: uma parede de cartazes por vez ----
     var ALTURA = 800;
@@ -301,8 +303,8 @@
                 return { d: d, t: t };
             });
             var caixa = el('div', 'topo');
-            topo = [['Buscar', Busca], [conta ? 'Conta' : 'Entrar', Conta]].concat(NO_BREW ? [['Instalar', null]] : []).map(function (b) {
-                var n = el('div', 'botao', b[0]); n.abre = b[1] ? function () { abre(new b[1]()); } : instala;
+            topo = [['Buscar', Busca], [conta ? 'Conta' : 'Entrar', Conta]].concat(NO_BREW ? [['Instalar', null, instala], ['Testar sem o Mac', null, testaSemMac]] : []).map(function (b) {
+                var n = el('div', 'botao', b[0]); n.abre = b[1] ? function () { abre(new b[1]()); } : b[2];
                 clique(n, n.abre); por(caixa, n); return n;
             });
             topo.caixa = caixa;
