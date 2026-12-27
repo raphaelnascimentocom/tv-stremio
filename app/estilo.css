@@ -193,12 +193,12 @@ h1, h2, .nome { font-weight: 700; letter-spacing: -0.04em; line-height: 1; }
 .espera .logo, .episodio-da-vez { display: none; }
 .abrindo .espera .logo { display: block; top: 250px; }
 .abrindo .episodio-da-vez { display: block; position: absolute; left: 0; top: 484px; width: 1920px; text-align: center; font-size: 32px; font-weight: 700; line-height: 40px; }
-.pilula { position: absolute; left: 700px; top: 540px; width: 520px; height: 80px; border-radius: 40px; overflow: hidden; background: rgba(244,241,234,.2); }
+.pilula { position: absolute; left: 700px; top: 540px; width: 520px; height: 80px; border-radius: 40px; background: rgba(244,241,234,.2); }
 .pilula span { position: absolute; left: 0; top: 0; width: 520px; text-align: center; font-size: 32px; font-weight: 700; line-height: 78px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.cheia { position: absolute; left: 0; top: 0; width: 520px; height: 80px; border-radius: 40px; overflow: hidden; transform: translateX(-100%); transition: transform 2s linear; }
-.dentro { position: absolute; left: 0; top: 0; width: 520px; height: 80px; background: linear-gradient(to right, #00c48c, #ffd400); color: var(--preto); transform: translateX(100%); transition: transform 2s linear; }
-.seca .cheia, .seca .dentro { transition: none; }
-.fim .cheia, .fim .dentro { transition-duration: 220ms; }
+.cheia { position: absolute; left: 0; top: 0; width: 80px; height: 80px; border-radius: 40px; overflow: hidden; opacity: 0; transition: width 2s linear, opacity 160ms linear; }
+.dentro { position: absolute; left: 0; top: 0; width: 520px; height: 80px; background: linear-gradient(to right, #00c48c, #ffd400); color: var(--preto); }
+.seca .cheia { transition: none; }
+.fim .cheia { transition-duration: 220ms; }
 .espera .fontes { position: absolute; left: 0; top: 640px; width: 1920px; text-align: center; font-size: 30px; line-height: 40px; color: rgba(244,241,234,.8); font-variant-numeric: tabular-nums; }
 .espera.erro .pilula { display: none; }
 .espera.erro .fontes { top: 556px; font-size: 40px; line-height: 50px; font-weight: 700; color: var(--tinta); }

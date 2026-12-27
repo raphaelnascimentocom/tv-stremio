@@ -207,6 +207,17 @@
     var mac = le('mac', '192.168.0.107'), macVisto = 0, macFila = null;
     function urlMac(ip) { return 'http://' + ip + ':11470'; }
     function testa(ip, ms, g) { pedeJson(urlMac(ip) + '/stats.json', function (e) { g(!e); }, ms); }
+    // O servidor só fecha sozinho o filme que chegou a tocar. Abandonado antes disso, ele baixa tudo para ninguém e afoga a rede da casa: o app manda fechar.
+    // A lista fica guardada para valer também quando a TV é desligada no meio. O que já baixou continua no Mac.
+    var abertos = le('abertos', []), noMac = null;
+    function soNoMac(hash) {
+        noMac = hash;
+        if (hash && abertos.indexOf(hash) < 0) { abertos.push(hash); abertos = abertos.slice(-20); guarda('abertos', abertos); }
+        abertos.forEach(function (h) {
+            if (h !== noMac) pede(urlMac(mac) + '/' + h + '/remove', function (erro) { if (!erro && h !== noMac) { abertos = abertos.filter(function (x) { return x !== h; }); guarda('abertos', abertos); } }, 8000);
+        });
+    }
+    setTimeout(function () { if (!noMac) soNoMac(null); }, 2500);
     function achaMac(cb) {
         if (macVisto && Date.now() - macVisto < 300000) { cb(urlMac(mac)); return; }
         if (macFila) { macFila.push(cb); return; }
@@ -711,8 +722,8 @@
         var eu = this, logo = logotipo('meio'), corpo = el('div', 'pilula'), cheia = el('div', 'cheia'), dentro = el('div', 'dentro'), claro = el('span'), escuroTx = el('span'), pe = el('div', 'fontes'), base = null, p = 0, timer = null;
         this.no = por(el('div', 'espera'), logo, ep && el('div', 'episodio-da-vez', 'T' + ep[0] + ' E' + ep[1]), por(corpo, claro, por(cheia, por(dentro, escuroTx))), pe);
         logo.usa(t);
-        // Só transform: a cheia desliza e o conteúdo dela desliza ao contrário, então o texto não sai do lugar.
-        function enche(x) { p = x; cheia.style.transform = 'translateX(' + -(1 - x) * 100 + '%)'; dentro.style.transform = 'translateX(' + (1 - x) * 100 + '%)'; }
+        // Nasce como círculo e cresce na largura. Com transform a TV não recorta o canto redondo e o verde aparece quadrado.
+        function enche(x) { p = x; cheia.style.opacity = x ? 1 : 0; cheia.style.width = Math.round(80 + 440 * x) + 'px'; }
         function escreve(x) { if (claro.textContent !== x) claro.textContent = escuroTx.textContent = x; }
         function aparece(classe) { clearTimeout(timer); eu.no.className = 'espera ' + (classe || 'visivel'); }
         this.zera = function (x) { base = null; if (x) escreve(x); pe.textContent = ''; aparece('visivel seca'); enche(0); };
@@ -773,7 +784,7 @@
             }
             mostraBarra();
         };
-        this.sai = function () { if (fechado) return; fechado = true; relata(null); salva(); pilula.some(); clearInterval(laco); clearInterval(vigia); clearTimeout(espiada); clearTimeout(some); clearTimeout(buscaTimer); clearTimeout(recadoTimer); v.pause(); v.removeAttribute('src'); v.load(); };
+        this.sai = function () { if (fechado) return; fechado = true; relata(null); salva(); pilula.some(); clearInterval(laco); clearInterval(vigia); clearTimeout(espiada); clearTimeout(some); clearTimeout(buscaTimer); clearTimeout(recadoTimer); v.pause(); v.removeAttribute('src'); v.load(); soNoMac(null); };
         this.esconde = function () { salva(); v.pause(); mostraBarra(); };
         function salva() { if (v.duration && comecou) { salvo = Date.now(); t.min = t.min || Math.round(v.duration / 60); salvaAndamento(t, v.currentTime / v.duration, ep); } }
 
@@ -793,11 +804,11 @@
             var l = links[qual], minha = ++vez;
             comecou = false; parado = false; desde = Date.now(); clearInterval(vigia);
             pilula.zera(trocas || peloMac ? null : l.url ? 'Carregando' : 'Procurando fontes');
-            if (l.url) { vai(l.url); return; }
+            if (l.url) { vai(l.url); soNoMac(null); return; }
             fonte(function (b, tv) {
                 if (fechado || minha !== vez) return;
                 if (!b) { para(INSTALADO ? 'A TV não abriu o filme e o Mac não respondeu' : 'O Mac não respondeu. Veja se ele está ligado'); return; }
-                base = b; naTv = tv; numeros = null; vai(endereco(l, b));
+                base = b; naTv = tv; numeros = null; vai(endereco(l, b)); soNoMac(tv ? null : l.hash);
                 clearTimeout(espiada); espiada = setTimeout(function () { if (!fechado && minha === vez) acompanha(l, minha); }, 600);
                 vigia = setInterval(function () { acompanha(l, minha); }, 2000);
             });
@@ -832,7 +843,7 @@
         }
         function outro() {
             peloMac = false; naTv = false;
-            if (++trocas > 4 || qual + 1 >= links.length || links[qual + 1].mudo) { v.removeAttribute('src'); v.load(); para('Nenhum link abriu. OK tenta de novo'); return; }
+            if (++trocas > 4 || qual + 1 >= links.length || links[qual + 1].mudo) { v.removeAttribute('src'); v.load(); soNoMac(null); para('Nenhum link abriu. OK tenta de novo'); return; }
             qual++; pilula.zera('Tentando outro link'); carrega();
         }
         function quebrou() {
