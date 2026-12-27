@@ -30,9 +30,10 @@ body { font: 400 30px/1.4 Clother, Helvetica, Arial, sans-serif; color: var(--ti
 
 /* A fala: nome e fatos do que está em foco. No início ela mora na faixa. */
 #fala { position: absolute; left: 96px; width: 1300px; bottom: 54px; white-space: pre-line; font-weight: 700; font-size: 34px; line-height: 1.25; color: var(--tinta); }
-.no-inicio #fala { left: 96px; top: 40px; bottom: auto; width: 1180px; height: 140px; overflow: hidden; font-weight: 400; font-size: 32px; line-height: 44px; color: var(--preto); }
+.no-inicio #fala { left: 96px; top: 36px; bottom: auto; width: 1180px; height: 140px; overflow: hidden; font-weight: 400; font-size: 32px; line-height: 44px; color: var(--preto); }
 .no-inicio #fala::first-line { font-weight: 700; font-size: 72px; line-height: 88px; letter-spacing: -0.04em; }
-.no-inicio #relogio { color: var(--preto); text-shadow: none; }
+.no-inicio #fala.uma { top: 60px; }
+.no-inicio #relogio { top: 83px; color: var(--preto); text-shadow: none; }
 .depois { position: absolute; left: 96px; bottom: 40px; }
 #relogio { position: absolute; right: 96px; top: 60px; font-size: 32px; color: var(--tinta); font-weight: 700; text-shadow: 0 0 8px #000; font-variant-numeric: tabular-nums; }
 .no-player #relogio { display: none; }
@@ -50,6 +51,13 @@ h1, h2, .nome { font-weight: 700; letter-spacing: -0.04em; line-height: 1; }
 }
 .botao.foco, .botao.ligado.foco { background: var(--degrade); color: var(--preto); transform: scale(1.06); }
 .botao.ligado { background: #3a3836; }
+.icone svg { display: block; width: 36px; height: 36px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.icone.toca svg { stroke-width: 2; }
+.icone.pausa svg { stroke-width: 4; }
+.botao.redondo { min-width: 0; line-height: 0; }
+.botao .icone { display: inline-block; vertical-align: top; }
+.ficha .acoes .botao .icone { margin: 23px 12px 0 -6px; }
+.ficha .acoes .botao .icone svg { width: 34px; height: 34px; }
 
 /* Cartaz */
 .cartaz { position: absolute; top: 0; overflow: hidden; border-radius: 24px; background: var(--card2); opacity: .5; transform-origin: 50% 0; transition: opacity 140ms linear, transform 140ms var(--sai); }
@@ -65,9 +73,11 @@ h1, h2, .nome { font-weight: 700; letter-spacing: -0.04em; line-height: 1; }
 
 /* Faixa do topo, de ponta a ponta, como no painel. */
 .faixa { position: absolute; left: 0; top: 0; width: 1920px; height: 210px; border-radius: 0 0 56px 56px; background: var(--degrade); }
-.topo { position: absolute; right: 236px; top: 46px; white-space: nowrap; }
+/* Tudo na faixa fica no eixo do meio dela, 105 px, medido pelo contorno das letras. */
+.topo { position: absolute; right: 236px; top: 73px; white-space: nowrap; }
 .topo .botao { height: 64px; line-height: 62px; border-radius: 32px; font-size: 28px; padding: 0 30px; margin: 0 0 0 16px; background: var(--preto); }
 .topo .botao.foco { background: var(--tinta); }
+.topo .botao.redondo { width: 64px; min-width: 0; padding: 14px; }
 
 /* Início: só cartazes grandes no escuro. */
 .parede .linha { position: absolute; left: 0; width: 1920px; }
@@ -135,6 +145,8 @@ h1, h2, .nome { font-weight: 700; letter-spacing: -0.04em; line-height: 1; }
 .barra .falta { position: absolute; right: 96px; top: 206px; font-size: 34px; color: var(--apagado); font-variant-numeric: tabular-nums; }
 .barra .acoes { position: absolute; left: 0; width: 1920px; top: 290px; text-align: center; }
 .barra .acoes .botao { height: 72px; line-height: 70px; margin: 0 10px; }
+.barra .acoes .botao.redondo { width: 72px; padding: 16px; line-height: 0; }
+.barra .acoes .botao.redondo svg { width: 40px; height: 40px; }
 .legenda { position: absolute; left: 160px; width: 1600px; bottom: 60px; text-align: center; white-space: pre-line; font-weight: 700; font-size: 54px; line-height: 1.25; color: var(--legenda);
     text-shadow: 3px 0 0 #000, -3px 0 0 #000, 0 3px 0 #000, 0 -3px 0 #000, 2px 2px 0 #000, -2px 2px 0 #000, 2px -2px 0 #000, -2px -2px 0 #000; }
 .barra.visivel ~ .legenda { bottom: 346px; }

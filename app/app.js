@@ -17,6 +17,12 @@
         return n;
     }
     function por(pai) { for (var i = 1; i < arguments.length; i++) if (arguments[i]) pai.appendChild(arguments[i]); return pai; }
+    // Ícones em linha, na cor do texto. São desenho puro: não baixam nada.
+    var ICONES = { lupa: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.4 15.4L20.5 20.5"/>', toca: '<path d="M8 5.2v13.6L19 12z" fill="currentColor"/>', pausa: '<path d="M8.5 5.5v13M15.5 5.5v13"/>' };
+    function icone(n) { var s = el('span', 'icone ' + n); s.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICONES[n] + '</svg>'; return s; }
+    function botaoIcone(n, nome) { var b = el('div', 'botao redondo'); por(b, icone(n)); b.setAttribute('aria-label', nome); return b; }
+    var DONO = 'Rapha';
+    function saudacao() { var h = new Date().getHours(); return (h < 5 ? 'Boa madrugada' : h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite') + ', ' + DONO; }
     function limita(v, a, b) { return v < a ? a : v > b ? b : v; }
     function dois(n) { return (n < 10 ? '0' : '') + n; }
     function relogio(ms) { var s = Math.max(0, Math.round(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return (h ? h + ':' + dois(m) : m) + ':' + dois(s % 60); }
@@ -236,7 +242,7 @@
     window.addEventListener('resize', escala); escala();
     function bateRelogio() { $('#relogio').textContent = hora(new Date()); }
     setInterval(bateRelogio, 10000); bateRelogio();
-    function diz(texto) { if (caixaFala.textContent !== texto) fala.textContent = texto || ''; }
+    function diz(texto) { if (caixaFala.textContent === texto) return; fala.textContent = texto || ''; fala.className = /\n/.test(texto) ? '' : 'uma'; }
 
     // Troca o fundo só quando o foco para: imagem de 1920 px é o que mais pesa nesta TV.
     var fundos = document.querySelectorAll('#fundo img'), fundoVez = 0, fundoId = null, fundoTimer = null;
@@ -324,7 +330,7 @@
     // ---- Início: uma parede de cartazes por vez ----
     var ALTURA = 800;
     function Inicio() {
-        var eu = this, L, linha = 0, col = {}, noTopo = -1, topo = [], trilhos = [], fita, prox, sair = 0;
+        var eu = this, L, linha = 0, col = {}, noTopo = -1, topo = [], trilhos = [], fita, prox, sair = 0, chegou = true;
         this.classe = 'sem-fundo no-inicio';
         this.no = el('section', 'parede');
         this.entra = function () {
@@ -335,13 +341,13 @@
                 var d = el('div', 'linha'); d.style.top = 236 + l * ALTURA + 'px';
                 var t = new Trilho(x.ids, { w: 400, h: 600, vao: 48, margem: 96, folga: 34, topo: 30, visiveis: 6, moldura: true,
                     faz: function (id, px) { return cartaz(titulo(id), px, 400, 600, x.continuar); },
-                    clicou: function (k) { noTopo = -1; linha = l; col[x.nome] = k; foca(); abreFicha(); } });
+                    clicou: function (k) { chegou = false; noTopo = -1; linha = l; col[x.nome] = k; foca(); abreFicha(); } });
                 por(fita, por(d, el('div', 'rotulo', x.nome), t.no));
                 return { d: d, t: t };
             });
             var caixa = el('div', 'topo');
-            topo = [['Buscar', Busca], [conta ? 'Conta' : 'Entrar', Conta]].concat(NO_BREW ? [['Instalar', null, instala]] : []).map(function (b) {
-                var n = el('div', 'botao', b[0]); n.abre = b[1] ? function () { abre(new b[1]()); } : b[2];
+            topo = [['Buscar', Busca, null, 'lupa'], [conta ? 'Conta' : 'Entrar', Conta]].concat(NO_BREW ? [['Instalar', null, instala]] : []).map(function (b) {
+                var n = b[3] ? botaoIcone(b[3], b[0]) : el('div', 'botao', b[0]); n.abre = b[1] ? function () { abre(new b[1]()); } : b[2];
                 clique(n, n.abre); por(caixa, n); return n;
             });
             topo.caixa = caixa;
@@ -360,11 +366,14 @@
                 if (Math.abs(l - linha) < 2) x.t.vai(col[L[l].nome] || 0, l === linha && noTopo < 0);
                 else x.t.apaga();
             });
-            if (noTopo >= 0) { diz('Cinema da sala'); return; }
+            if (noTopo >= 0) { diz(saudacao()); return; }
             var t = titulo(L[linha].ids[coluna()]), a = L[linha].continuar && andou(t.id);
-            diz(t.nome + '\n' + (a ? (a.t ? episodioDe(a) + ', faltam ' : 'Faltam ') + falta(t) : fatos(t).join(', ')));
+            // Ao abrir o app, a saudação; no primeiro toque ela vira o nome do que está em foco.
+            if (chegou) diz(saudacao() + '\n' + t.nome + (a ? ', faltam ' + falta(t) : ''));
+            else diz(t.nome + '\n' + (a ? (a.t ? episodioDe(a) + ', faltam ' : 'Faltam ') + falta(t) : fatos(t).join(', ')));
         }
         this.tecla = function (k) {
+            chegou = false;
             if (k === OK) { if (noTopo >= 0) topo[noTopo].abre(); else abreFicha(); return; }
             if (k === BAIXO) { if (noTopo >= 0) noTopo = -1; else linha = Math.min(L.length - 1, linha + 1); }
             else if (k === CIMA) { if (linha) linha--; else if (noTopo < 0) noTopo = 0; }
@@ -429,7 +438,7 @@
                 mudaLista(t); foca();
             }, diz: function () { return minhaLista.indexOf(t.id) >= 0 ? 'Na sua lista' : 'Fora da sua lista'; } });
             barra.textContent = '';
-            botoes = acoes.map(function (x, k) { var b = el('div', 'botao', x.nome); clique(b, function () { zona = 0; i = k; foca(); x.faz(); }); por(barra, b); return b; });
+            botoes = acoes.map(function (x, k) { var b = el('div', 'botao', x.nome); if (!k) b.insertBefore(icone('toca'), b.firstChild); clique(b, function () { zona = 0; i = k; foca(); x.faz(); }); por(barra, b); return b; });
             i = limita(i, 0, acoes.length - 1);
         }
 
@@ -634,9 +643,9 @@
         v.setAttribute('playsinline', ''); v.preload = 'auto';
         por(barra, el('h2', '', t.nome + (ep ? ', T' + ep[0] + ' E' + ep[1] : '')), fim, por(linha, cheio), tempo, resta, acoes);
         por(this.no, v, barra, legenda, aviso);
-        var bPausa = el('div', 'botao', 'Pausar'), bLeg = el('div', 'botao', 'Legenda'), bLink = el('div', 'botao', 'Links'), bVel = el('div', 'botao', 'Velocidade 1x'), bZero = el('div', 'botao', 'Do começo');
+        var bPausa = botaoIcone('pausa', 'Pausar'), pausado = false, bLeg = el('div', 'botao', 'Legenda'), bLink = el('div', 'botao', 'Links'), bVel = el('div', 'botao', 'Velocidade 1x'), bZero = el('div', 'botao', 'Do começo');
         var botoes = [bPausa, bLeg, bLink, bVel, bZero], faz = [pausa, abreLegenda, abreLinks, mudaVelocidade, function () { vaiPara(0); }];
-        bPausa.style.width = '200px'; bVel.style.width = '330px';
+        bVel.style.width = '330px';
         botoes.forEach(function (b, k) { clique(b, function () { i = k; nos = true; faz[k](); mostraBarra(); }); por(acoes, b); });
         this.no.addEventListener('click', function () { if (!painel) { pausa(); mostraBarra(); } });
 
@@ -743,7 +752,7 @@
             if (barra.classList.contains('visivel') && d) {
                 cheio.style.transform = 'scaleX(' + s / d + ')'; tempo.textContent = relogio(s * 1000);
                 resta.textContent = 'Faltam ' + relogio((d - s) * 1000); fim.textContent = 'Termina às ' + hora(new Date(Date.now() + (d - s) * 1000 / velocidade));
-                bPausa.textContent = v.paused ? 'Tocar' : 'Pausar'; bVel.textContent = 'Velocidade ' + String(velocidade).replace('.', ',') + 'x';
+                if (v.paused !== pausado) { pausado = v.paused; bPausa.textContent = ''; por(bPausa, icone(pausado ? 'toca' : 'pausa')); bPausa.setAttribute('aria-label', pausado ? 'Tocar' : 'Pausar'); } bVel.textContent = 'Velocidade ' + String(velocidade).replace('.', ',') + 'x';
             }
             if (faixa && alvo === null) { var m = v.currentTime * 1000 - atraso; for (var k = 0; k < faixa.length; k++) if (m >= faixa[k].a && m < faixa[k].b) { x = faixa[k].t; break; } }
             if (legenda.textContent !== x) legenda.textContent = x;
