@@ -547,38 +547,52 @@
 
     // ---- Teste da TV (temporário) ----
     // Prova quais formatos a TV toca sem o Mac converter, e quanto custa cada seta. O relato fica em window.__teste.
-    var FORMATOS = [['H.264 em MP4, som AAC', 'h264.mp4'], ['H.264 em MKV, som AC3 5.1', 'h264-ac3.mkv'], ['H.265 em MKV, som AAC', 'h265.mkv'],
-        ['H.265 10 bits em MKV, som AAC', 'h265-10bits.mkv'], ['H.265 10 bits em MKV, som E-AC3 5.1', 'h265-10bits-eac3.mkv']];
+    // Com teste-mac.cjs rodando, o Mac serve os vídeos, recebe o relato e pode mandar outra rodada com a tela aberta.
+    var MAC_TESTE = 'http://192.168.0.107:8124/';
+    var CASOS = { rodada: 0, setas: true, casos: [['H.264 em MP4, som AAC', 'h264.mp4'], ['H.264 em MKV, som AC3 5.1', 'h264-ac3.mkv'], ['H.265 em MKV, som AAC', 'h265.mkv'],
+        ['H.265 10 bits em MKV, som AAC', 'h265-10bits.mkv'], ['H.265 10 bits em MKV, som E-AC3 5.1', 'h265-10bits-eac3.mkv']].map(function (c) { return { nome: c[0], url: PASTA_TESTE + c[1] }; }) };
     function Teste() {
-        var eu = this, vivo = true, v = null, nos;
+        var eu = this, vivo = true, v = null, nos = [], casos = [], comSetas = false, r = null, espera = null;
         this.classe = 'sem-fundo'; this.no = el('section', 'teste');
         por(this.no, el('h1', '', 'Teste da TV'));
         var quadro = por(eu.no, el('div', 'quadro')).lastChild;
-        nos = FORMATOS.concat([['Tempo de cada seta']]).map(function (f, k) { var n = el('div', 'opcao', f[0]); n.lado = el('em'); n.insertBefore(n.lado, n.firstChild); n.style.top = 230 + k * 96 + 'px'; por(eu.no, n); return n; });
-        var r = window.__teste = { navegador: navigator.userAgent, tela: window.innerWidth + 'x' + window.innerHeight, formatos: {}, fim: false };
         function marca(k, x) { nos[k].lado.textContent = x; }
-        function limpa() { if (v) { v.onplaying = v.onerror = null; v.pause(); v.removeAttribute('src'); v.load(); if (v.parentNode) v.parentNode.removeChild(v); v = null; } }
-        this.entra = function () { diz(''); formato(0); };
-        this.sai = function () { vivo = false; limpa(); };
+        function limpa() { if (v) { v.onerror = null; v.pause(); v.removeAttribute('src'); v.load(); if (v.parentNode) v.parentNode.removeChild(v); v = null; } }
+        this.entra = function () { diz('Preparando'); pedeJson(MAC_TESTE + 'casos.json', function (e, j) { if (vivo) rodada(j && j.casos ? j : CASOS, !!e); }, 4000); };
+        this.sai = function () { vivo = false; clearTimeout(espera); limpa(); };
+        function rodada(j, semMac) {
+            nos.forEach(function (n) { eu.no.removeChild(n); });
+            casos = j.casos; comSetas = !!j.setas;
+            nos = casos.concat(comSetas ? [{ nome: 'Tempo de cada seta' }] : []).map(function (c, k) { var n = el('div', 'opcao', c.nome); n.lado = el('em'); n.insertBefore(n.lado, n.firstChild); n.style.top = 230 + k * 96 + 'px'; por(eu.no, n); return n; });
+            r = window.__teste = { rodada: j.rodada, semMac: semMac, navegador: navigator.userAgent, tela: window.innerWidth + 'x' + window.innerHeight, webapis: typeof window.webapis, tizen: typeof window.tizen, casos: [], fim: false };
+            diz('Testando'); formato(0);
+        }
+        function acaba() {
+            r.fim = true; guarda('teste', r); diz('Teste concluído');
+            if (r.semMac) return;
+            var x = new XMLHttpRequest(); x.open('POST', MAC_TESTE + 'relato', true); x.send(JSON.stringify(r));
+            (function outra() { espera = setTimeout(function () { pedeJson(MAC_TESTE + 'casos.json', function (e, j) { if (!vivo) return; if (j && j.casos && j.rodada !== r.rodada) rodada(j, false); else outra(); }, 4000); }, 4000); })();
+        }
         function formato(k) {
             if (!vivo) return;
-            if (k === FORMATOS.length) { setas(k); return; }
-            var ini = Date.now(), pronto = false, d = { arquivo: FORMATOS[k][1] };
+            if (k === casos.length) { if (comSetas) setas(k); else acaba(); return; }
+            var ini = Date.now(), pronto = false, c = casos[k], d = { url: c.url, passos: [] };
             marca(k, 'Testando');
             v = el('video'); v.width = 640; v.height = 360; por(quadro, v);
-            d.canPlay = v.canPlayType(/mp4$/.test(d.arquivo) ? 'video/mp4' : 'video/x-matroska');
+            d.canPlay = v.canPlayType(c.tipo || (/mp4$/.test(c.url) ? 'video/mp4' : 'video/x-matroska'));
+            ['loadstart', 'loadedmetadata', 'canplay', 'playing', 'waiting', 'stalled', 'suspend', 'abort', 'ended'].forEach(function (n) { v.addEventListener(n, function () { if (!pronto && d.passos.length < 30) d.passos.push(n + ' ' + (Date.now() - ini)); if (n === 'playing' && d.abriu === undefined) d.abriu = Date.now() - ini; }); });
             function fecha() {
                 if (pronto || !vivo) return; pronto = true;
-                d.tempo = +v.currentTime.toFixed(2); d.largura = v.videoWidth; d.quadros = v.webkitDecodedFrameCount; d.som = v.webkitAudioDecodedByteCount; d.erro = v.error ? v.error.code : 0;
-                d.toca = d.tempo > 2 && d.largura > 0 && (d.quadros === undefined || d.quadros > 0);
-                r.formatos[d.arquivo] = d;
-                marca(k, !d.toca ? 'Não toca' : d.som === 0 ? 'Toca sem som' : 'Toca, abriu em ' + String((d.abriu / 1000).toFixed(1)).replace('.', ',') + ' s');
+                d.levou = Date.now() - ini; d.tempo = +v.currentTime.toFixed(2); d.largura = v.videoWidth; d.duracao = v.duration; d.pronto = v.readyState; d.rede = v.networkState;
+                // Só para o relato: a TV decodifica no chip e pode informar zero quadros com o vídeo tocando.
+                d.quadros = v.webkitDecodedFrameCount; d.som = v.webkitAudioDecodedByteCount; d.erro = v.error ? v.error.code : 0; d.recado = v.error && v.error.message;
+                d.toca = d.tempo > 2 && d.largura > 0; r.casos.push(d);
+                marca(k, d.toca ? 'Toca, abriu em ' + String((d.abriu / 1000).toFixed(1)).replace('.', ',') + ' s' : d.erro ? 'Não toca, erro ' + d.erro : 'Não toca, parou em ' + String(d.tempo).replace('.', ',') + ' s');
                 limpa(); setTimeout(function () { formato(k + 1); }, 400);
             }
-            v.onplaying = function () { if (d.abriu === undefined) d.abriu = Date.now() - ini; };
             v.onerror = fecha;
-            v.src = PASTA_TESTE + d.arquivo; var p = v.play(); if (p && p.catch) p.catch(function () {});
-            (function olha() { if (pronto || !vivo) return; if (v.currentTime > 4 || Date.now() - ini > 30000) fecha(); else setTimeout(olha, 250); })();
+            v.src = c.url; var p = v.play(); if (p && p.catch) p.catch(function (e) { d.play = String(e); });
+            (function olha() { if (pronto || !vivo) return; if (v.currentTime > 4 || Date.now() - ini > (c.espera || 20000)) fecha(); else setTimeout(olha, 250); })();
         }
         // Anda numa parede de verdade, fora da vista do foco, e mede o pior intervalo entre quadros.
         function setas(k) {
@@ -590,8 +604,8 @@
                 if (!vivo) return;
                 if (n === 24) {
                     tempos.sort(function (a, b) { return a - b; });
-                    r.seta = { mediana: Math.round(tempos[12]), pior: Math.round(tempos[23]) }; r.fim = true;
-                    marca(k, r.seta.mediana + ' ms, pior ' + r.seta.pior + ' ms'); eu.no.removeChild(x.no); diz('Teste concluído'); guarda('teste', r); return;
+                    r.seta = { mediana: Math.round(tempos[12]), pior: Math.round(tempos[23]) };
+                    marca(k, r.seta.mediana + ' ms, pior ' + r.seta.pior + ' ms'); eu.no.removeChild(x.no); acaba(); return;
                 }
                 var t0 = performance.now(); x.vai(n < 12 ? n : 24 - n, true); n++;
                 requestAnimationFrame(function () { requestAnimationFrame(function () { tempos.push(performance.now() - t0); setTimeout(passo, 180); }); });
