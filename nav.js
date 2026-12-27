@@ -1,7 +1,7 @@
 // Módulo TizenBrew do Stremio clássico (app.strem.io) para TV Samsung.
 // A navegação por setas do Stremio clássico não alcança o menu lateral nem o topo,
 // então este arquivo assume as setas: cada uma leva ao item clicável mais próximo naquela direção.
-// OK clica no item; o voltar do controle (10009) fecha teclado/menus, volta uma página ou sai do app.
+// OK clica no item; o voltar do controle (10009) fecha avisos/janelas/teclado/menus, volta uma página ou sai do app.
 (function () {
     if (window.__tvStremio) return;
     window.__tvStremio = true;
@@ -22,7 +22,7 @@
     var ESQ = 37, CIMA = 38, DIR = 39, BAIXO = 40, OK = 13, VOLTAR = 10009;
 
     var estilo = document.createElement('style');
-    estilo.textContent = 'body.tv-barra #controlbar.hidden{transform:none !important}#controlbar .control.tv-foco .icon{opacity:1 !important}#controlbar .popup li.tv-foco,#controlbar .popup .tv-foco{background:rgba(140,108,255,.35) !important}.bottom-notification{display:none !important}.tv-foco{outline:4px solid #8c6cff !important;outline-offset:3px !important;border-radius:12px;box-shadow:0 0 0 8px rgba(140,108,255,.25) !important;}';
+    estilo.textContent = 'body.tv-barra #controlbar.hidden{transform:none !important}#controlbar .control.tv-foco .icon{opacity:1 !important}#controlbar .popup li.tv-foco,#controlbar .popup .tv-foco{background:rgba(140,108,255,.35) !important}#toast-container .toast-message:after{content:"Aperte Voltar para fechar";display:block;margin-top:.6rem;font-size:.9rem;font-weight:600;opacity:.85}.bottom-notification{display:none !important}.tv-foco{outline:4px solid #8c6cff !important;outline-offset:3px !important;border-radius:12px;box-shadow:0 0 0 8px rgba(140,108,255,.25) !important;}';
     function poeEstilo() {
         var alvo = document.head || document.documentElement;
         if (alvo) { alvo.appendChild(estilo); relato('estilo ok'); }
@@ -58,8 +58,8 @@
     }
 
     // Lista de {el, r}: o retângulo é medido uma vez só por tecla.
-    function candidatos() {
-        var todos = document.querySelectorAll(SELETOR), lista = [], i;
+    function candidatos(raiz) {
+        var todos = (raiz || document).querySelectorAll(SELETOR), lista = [], i;
         for (i = 0; i < todos.length; i++) {
             var el = todos[i];
             if (el.disabled || el.type === 'hidden') continue;
@@ -142,6 +142,80 @@
         return h === '' || h === '#' || h === '#/' || h === '#!/';
     }
 
+
+    // ---- Avisos e janelas ----
+    // Aviso (toast): não prende o foco, as setas seguem na página e o Voltar fecha.
+    // Janela (confirmação, instalar addon, aviso do Stremio): o foco entra sozinho, as setas não
+    // saem dela, o Voltar fecha e o foco volta pra onde estava.
+    function naTela(el) { return !!(el && el.offsetWidth > 0 && el.offsetHeight > 0); }
+
+    function janela() {
+        // A tela de login (#introModal) também é .modalWrap, mas é uma página, não uma janela.
+        var js = document.querySelectorAll('.modal-dialog .modal-container, .modalWrap.visible:not(#introModal), #event-modal .content');
+        for (var i = 0; i < js.length; i++) if (naTela(js[i])) return js[i];
+        return null;
+    }
+
+    function botaoFechar(j) {
+        return j.querySelector('.close-button, .modal-close, .closeModal') || j.querySelector('.button, .modal-button');
+    }
+
+    var janelaAberta = null, focoAntes = null;
+    function vigiarJanela() {
+        var j = janela();
+        if (j === janelaAberta) return;
+        if (j) {
+            if (!janelaAberta) focoAntes = atual;
+            janelaAberta = j;
+            // No aviso do Stremio o primeiro botão abre um site ou instala addon: começa no fechar.
+            marcar((j.classList.contains('content') ? botaoFechar(j) : j.querySelector('.button, .modal-button')) || botaoFechar(j));
+        } else {
+            janelaAberta = null;
+            marcar(visivel(focoAntes) ? focoAntes : null);
+            focoAntes = null;
+        }
+    }
+    setInterval(vigiarJanela, 400);
+
+    function fecharAvisos() {
+        if (!naTela(document.querySelector('#toast-container .toast'))) return false;
+        try {
+            var inj = angular.element(document.body).injector();
+            inj.get('toastr').clear();
+            inj.get('$rootScope').$applyAsync();
+        } catch (e) {
+            var xs = document.querySelectorAll('#toast-container .toast-close-button');
+            for (var i = 0; i < xs.length; i++) xs[i].click();
+        }
+        return true;
+    }
+
+    function teclaJanela(k) {
+        var j = janela();
+        if (!j) return false;
+        vigiarJanela();
+        if (k === VOLTAR) { var x = botaoFechar(j); if (x) x.click(); }
+        else if (k === OK) { if (atual && j.contains(atual)) clicar(atual); }
+        else mover(k, candidatos(j));
+        setTimeout(vigiarJanela, 50);
+        return true;
+    }
+
+    // Erro ficava 30 s cobrindo a lista de links, e cada tentativa empilhava outro igual.
+    var ajusteAvisos = setInterval(function () {
+        try {
+            var inj = angular.element(document.body).injector(), t = inj.get('toastr');
+            inj.get('toastrConfig').preventOpenDuplicates = true;
+            ['error', 'warning', 'success'].forEach(function (tipo) {
+                var original = t[tipo];
+                t[tipo] = function (msg, titulo, op) {
+                    if (op && op.timeOut > 10000) op.timeOut = 10000;
+                    return original.call(t, msg, titulo, op);
+                };
+            });
+            clearInterval(ajusteAvisos);
+        } catch (e) {}
+    }, 500);
 
     // ---- Player ----
     // No player, as setas e o OK não navegam pela tela: OK pausa, esquerda/direita voltam/avançam
@@ -282,7 +356,7 @@
             if (k === OK) { pausarOuTocar('alternar'); mostrarTempo(); }
             else if (k === ESQ) pular(-10);
             else if (k === DIR) pular(10);
-            else { nosControles = true; var l = candidatosPlayer(); marcar(l.length ? l[0].el : null); }
+            else { var l = candidatosPlayer(); if (l.length) { nosControles = true; marcar(l[0].el); } }
             return true;
         }
 
@@ -314,9 +388,15 @@
     window.addEventListener('hashchange', function () { if (!noPlayer()) { nosControles = false; fecharPopups(); esconderTempo(); document.body.classList.remove('tv-barra'); } });
 
     window.addEventListener('keydown', function (e) {
-        if (noPlayer() && teclaPlayer(e)) return;
         var k = e.keyCode, ativo = document.activeElement;
         var digitando = ativo && (ativo.tagName === 'TEXTAREA' || (ativo.tagName === 'INPUT' && /^(text|email|password|search|url|number|tel)?$/.test(ativo.type || '')));
+
+        var doControle = k === ESQ || k === CIMA || k === DIR || k === BAIXO || k === OK || k === VOLTAR;
+        if (doControle && !digitando && (teclaJanela(k) || (k === VOLTAR && fecharAvisos()))) {
+            e.preventDefault(); e.stopImmediatePropagation();
+            return;
+        }
+        if (noPlayer() && teclaPlayer(e)) return;
 
         if (k === VOLTAR) {
             e.preventDefault(); e.stopImmediatePropagation();
