@@ -412,6 +412,7 @@
         this.sai = function () { if (cancela) cancela(); };
 
         function epAtual() { var a = andou(t.id); return a && a.t ? [a.t, a.e] : temporadas.length ? [temporadas[0], 1] : [1, 1]; }
+        this.toca = function () { toca(false); };
         function toca(doZero, ep) {
             if (!conta && t.id !== LIVRE_ID) { abre(new Conta()); return; }
             ep = serie ? ep || epAtual() : null;
@@ -816,15 +817,81 @@
     }
 
     // ---- Conta: entra pelo celular, com o QR code ou o código ----
+    // ---- Celular: ele escolhe o filme no Painel RN e a TV abre ----
+    // A TV pergunta de tempos em tempos e recebe só o filme. A chave nasce aqui, com um código de 6 números.
+    var PAINEL = window.__painel || 'https://painel.raphaelnascimento.com/api/tv/', chaveTv = le('painel', null), ouvindo = 0;
+    function falaPainel(rota, corpo, cb) {
+        var x = new XMLHttpRequest(), fim = false;
+        function volta(j) { if (!fim) { fim = true; cb(x.status, j); } }
+        x.open('POST', PAINEL + rota, true); x.timeout = 10000;
+        x.onload = function () { var j = null; try { j = JSON.parse(x.responseText); } catch (e) {} volta(j); };
+        x.onerror = x.ontimeout = function () { volta(null); };
+        x.send(JSON.stringify(corpo));
+    }
+    function ouve() {
+        clearTimeout(ouvindo); if (!chaveTv) return;
+        if (document.hidden) { ouvindo = setTimeout(ouve, 4000); return; }
+        var minha = chaveTv;
+        falaPainel('ouve', { chave: minha }, function (status, j) {
+            if (minha !== chaveTv) return;
+            if (status === 401) { chaveTv = null; guarda('painel', null); return; }
+            // Com filme na tela pergunta menos; sem rede, menos ainda.
+            ouvindo = setTimeout(ouve, status !== 200 ? 15000 : /no-player/.test(document.body.className) ? 8000 : 4000);
+            if (j && j.pedido) abrePedido(j.pedido);
+        });
+    }
+    function abrePedido(p) {
+        if (!/^tt\d+$/.test(p.id)) return;
+        var t = titulo(p.id) || (TITULOS[p.id] = { id: p.id, tipo: p.tipo === 'series' ? 'series' : 'movie', nome: p.nome, frase: '', ano: p.ano || '', min: 0, nota: '', capa: 'https://images.metahub.space/poster/small/' + p.id + '/img' });
+        if (pilha.length > 1) { if (atual().sai) atual().sai(); pilha.length = 1; }
+        var f = new Ficha(t); pilha.push(f); mostra(f);
+        if (t.tipo === 'movie') f.toca();
+    }
+    function Celular() {
+        var eu = this, vivo = false, chave = '', pergunta = null, troca = null;
+        this.classe = 'sem-fundo'; this.no = el('section', 'conta');
+        function para() { clearInterval(pergunta); clearTimeout(troca); }
+        this.entra = function () { vivo = true; diz(''); pede(); };
+        this.sai = function () { vivo = false; para(); };
+        function pede() {
+            para();
+            falaPainel('codigo', {}, function (status, j) {
+                if (!vivo) return;
+                if (!j || !j.codigo) { diz('Sem internet'); troca = setTimeout(pede, 5000); return; }
+                diz(''); chave = j.chave; eu.no.textContent = '';
+                por(eu.no, el('h1', '', 'Ligar o celular'), el('p', '', 'No Painel RN, abra o Pessoal e toque no ícone de TV'), el('div', 'codigo nome', j.codigo.slice(0, 3) + ' ' + j.codigo.slice(3)));
+                pergunta = setInterval(espia, 3000); troca = setTimeout(pede, 540000);
+            });
+        }
+        function espia() {
+            falaPainel('ouve', { chave: chave }, function (status, j) {
+                if (!vivo || !j || !j.ligada || chaveTv === chave) return;
+                para(); chaveTv = chave; guarda('painel', chave); clearTimeout(ouvindo); ouvindo = setTimeout(ouve, 1500);
+                if (j.pedido) { abrePedido(j.pedido); return; }
+                eu.no.textContent = ''; por(eu.no, el('h1', '', 'Celular ligado'));
+                troca = setTimeout(function () { if (vivo) volta(); }, 2500);
+            });
+        }
+        this.tecla = function () {};
+    }
+
     function Conta() {
-        var eu = this, vivo = false, codigo = '', pergunta = null, troca = null, sai = null;
+        var eu = this, vivo = false, codigo = '', pergunta = null, troca = null, botoes = [], faz = [], i = 0;
         this.classe = 'sem-fundo'; this.no = el('section', 'conta');
         this.entra = function () { vivo = true; diz(''); if (conta) mostraConta(); else pedeCodigo(); };
         this.sai = function () { vivo = false; clearInterval(pergunta); clearTimeout(troca); };
         function mostraConta() {
-            eu.no.textContent = ''; sai = el('div', 'botao foco', 'Sair da conta');
-            clique(sai, deixa);
-            por(eu.no, el('h1', '', 'Conta'), el('p', '', conta.itens.length + ' títulos e ' + conta.addons.length + (conta.addons.length === 1 ? ' addon' : ' addons') + ' de vídeo'), sai);
+            eu.no.textContent = '';
+            var caixa = el('div', 'acoes');
+            faz = [celular, deixa];
+            botoes = [chaveTv ? 'Desligar o celular' : 'Ligar o celular', 'Sair da conta'].map(function (x, k) { var b = el('div', 'botao', x); clique(b, function () { i = k; faz[k](); }); por(caixa, b); return b; });
+            foca();
+            por(eu.no, el('h1', '', 'Conta'), el('p', '', conta.itens.length + ' títulos e ' + conta.addons.length + (conta.addons.length === 1 ? ' addon' : ' addons') + ' de vídeo'), caixa);
+        }
+        function foca() { botoes.forEach(function (b, k) { b.classList.toggle('foco', k === i); }); }
+        function celular() {
+            if (!chaveTv) { abre(new Celular()); return; }
+            falaPainel('sair', { chave: chaveTv }, function () {}); chaveTv = null; guarda('painel', null); clearTimeout(ouvindo); mostraConta();
         }
         function deixa() { saiDaConta(); volta(); }
         function pedeCodigo() {
@@ -854,7 +921,7 @@
                 if (n < 4 && erro !== 'sessao') setTimeout(function () { if (vivo) entraNela(chave, n + 1); }, 2500); else pedeCodigo();
             });
         }
-        this.tecla = function (k) { if (conta && k === OK) deixa(); };
+        this.tecla = function (k) { if (!conta) return; if (k === OK) { faz[i](); return; } if (k === DIR) i = 1; else if (k === ESQ) i = 0; foca(); };
     }
 
     // ---- Controle ----
@@ -880,5 +947,6 @@
         if ((!erro || erro === 'sessao') && atual() === inicio && !mexeu) inicio.entra();
     });
     if (INSTALADO) setTimeout(atualizaMotor, 20000);
+    setTimeout(ouve, 3000);
     window.__tvok = true;
 })();

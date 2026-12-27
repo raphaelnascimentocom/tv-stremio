@@ -129,7 +129,7 @@ h1, h2, .nome { font-weight: 700; letter-spacing: -0.04em; line-height: 1; }
 .conta h1 { position: absolute; left: 96px; top: 316px; font-size: 104px; }
 .conta p { position: absolute; left: 96px; top: 456px; width: 1000px; font-size: 36px; }
 .conta .codigo { position: absolute; left: 96px; top: 560px; font-size: 200px; letter-spacing: 0.06em; color: var(--tinta); }
-.conta .botao { position: absolute; left: 96px; top: 560px; }
+.conta .acoes { position: absolute; left: 96px; top: 560px; white-space: nowrap; }
 .conta .qr { position: absolute; right: 200px; top: 320px; width: 440px; height: 440px; padding: 24px; border-radius: 32px; background: #fff; }
 
 /* Player */
