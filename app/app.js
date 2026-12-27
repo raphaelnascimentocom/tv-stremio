@@ -658,9 +658,25 @@
             v.addEventListener('canplay', function () { espera(false); });
             v.addEventListener('error', function () { if (!fechado && v.getAttribute('src')) quebrou(); });
             v.addEventListener('ended', function () { salva(); if (atual() === eu) volta(); });
-            comeca(); laco = setInterval(pinta, 200); buscaLegendas();
+            ['playing', 'pause', 'waiting', 'seeked', 'loadedmetadata', 'ratechange'].forEach(function (e) { v.addEventListener(e, avisa); });
+            comeca(); laco = setInterval(pinta, 200); buscaLegendas(); avisa(); ouve();
         };
-        this.sai = function () { if (fechado) return; fechado = true; salva(); clearInterval(laco); clearInterval(vigia); clearTimeout(some); clearTimeout(buscaTimer); clearTimeout(recadoTimer); v.pause(); v.removeAttribute('src'); v.load(); };
+        // O celular mostra isto na tela de controle. sessao separa este filme do anterior: toque velho não vale aqui.
+        var sessao = Date.now().toString(36), idiomaAntes = idioma || 'pob';
+        function avisa() {
+            if (!fechado) relata({ s: sessao, id: t.id, tipo: t.tipo, nome: t.nome, ep: ep ? 'T' + ep[0] + ' E' + ep[1] : '', t: Math.round(alvo === null ? v.currentTime : alvo), d: Math.round(v.duration || 0), p: v.paused && !carregando, c: carregando || !comecou, x: parado, l: !!idioma, v: velocidade });
+        }
+        this.ordem = function (o) {
+            if (o.s !== sessao || fechado || parado) return;
+            if (o.a === 'toca') { if (v.paused) roda(); } else if (o.a === 'pausa') v.pause();
+            else if (o.a === 'pula') vaiPara((alvo === null ? v.currentTime : alvo) + o.v);
+            else if (o.a === 'legenda') {
+                if (o.v) { var tem = (lista || []).filter(function (l) { return l.c === idiomaAntes; })[0] || (lista || [])[0]; usaIdioma(tem ? tem.c : idiomaAntes); }
+                else { usaIdioma(''); recado('Legenda desligada'); }
+            }
+            mostraBarra();
+        };
+        this.sai = function () { if (fechado) return; fechado = true; relata(null); salva(); clearInterval(laco); clearInterval(vigia); clearTimeout(some); clearTimeout(buscaTimer); clearTimeout(recadoTimer); v.pause(); v.removeAttribute('src'); v.load(); };
         this.esconde = function () { salva(); v.pause(); mostraBarra(); };
         function salva() { if (v.duration && comecou) { salvo = Date.now(); t.min = t.min || Math.round(v.duration / 60); salvaAndamento(t, v.currentTime / v.duration, ep); } }
 
@@ -673,7 +689,7 @@
                 if (l.length) carrega(); else para(semRede ? 'Sem internet' : 'Nenhum link encontrado');
             });
         }
-        function para(x) { parado = true; carregando = false; clearInterval(vigia); recado(x, true); }
+        function para(x) { parado = true; carregando = false; clearInterval(vigia); recado(x, true); avisa(); }
         function carrega() {
             var l = links[qual], minha = ++vez;
             comecou = false; parado = false; desde = Date.now(); clearInterval(vigia);
@@ -770,7 +786,7 @@
             });
         }
         function usaIdioma(c, quieto) {
-            idioma = c; if (!quieto) guarda('idioma', c);
+            idioma = c; if (c) idiomaAntes = c; if (!quieto) guarda('idioma', c); avisa();
             faixa = null; if (!c) return;
             var x = (lista || []).filter(function (l) { return l.c === c; })[0] || (quieto && lista && lista[0]);
             if (!x) return;
@@ -816,29 +832,38 @@
         };
     }
 
-    // ---- Conta: entra pelo celular, com o QR code ou o código ----
     // ---- Celular: ele escolhe o filme no Painel RN e a TV abre ----
     // A TV pergunta de tempos em tempos e recebe só o filme. A chave nasce aqui, com um código de 6 números.
-    var PAINEL = window.__painel || 'https://painel.raphaelnascimento.com/api/tv/', chaveTv = le('painel', null), ouvindo = 0;
-    function falaPainel(rota, corpo, cb) {
+    // Com filme na tela ela deixa a pergunta aberta (espera), e o toque do celular chega em cerca de 1 segundo.
+    var PAINEL = window.__painel || 'https://painel.raphaelnascimento.com/api/tv/', chaveTv = le('painel', null), ouvindo = 0, perguntando = '', noAr = null, telaIda = 0, telaTimer = 0;
+    function falaPainel(rota, corpo, cb, ms) {
         var x = new XMLHttpRequest(), fim = false;
         function volta(j) { if (!fim) { fim = true; cb(x.status, j); } }
-        x.open('POST', PAINEL + rota, true); x.timeout = 10000;
+        x.open('POST', PAINEL + rota, true); x.timeout = ms || 10000;
         x.onload = function () { var j = null; try { j = JSON.parse(x.responseText); } catch (e) {} volta(j); };
         x.onerror = x.ontimeout = function () { volta(null); };
         x.send(JSON.stringify(corpo));
     }
+    function tocando() { var a = atual(); return a && a.ordem ? a : null; }
     function ouve() {
-        clearTimeout(ouvindo); if (!chaveTv) return;
+        clearTimeout(ouvindo); if (!chaveTv || perguntando === chaveTv) return;
         if (document.hidden) { ouvindo = setTimeout(ouve, 4000); return; }
-        var minha = chaveTv;
-        falaPainel('ouve', { chave: minha }, function (status, j) {
+        var minha = perguntando = chaveTv, ini = Date.now(), aberta = !!tocando();
+        falaPainel('ouve', aberta ? { chave: minha, espera: true } : { chave: minha }, function (status, j) {
+            if (perguntando === minha) perguntando = '';
             if (minha !== chaveTv) return;
             if (status === 401) { chaveTv = null; guarda('painel', null); return; }
-            // Com filme na tela pergunta menos; sem rede, menos ainda.
-            ouvindo = setTimeout(ouve, status !== 200 ? 15000 : /no-player/.test(document.body.className) ? 8000 : 4000);
-            if (j && j.pedido) abrePedido(j.pedido);
-        });
+            if (j && j.pedido) abrePedido(j.pedido); else if (j && j.ordens && tocando()) j.ordens.forEach(tocando().ordem);
+            // Pergunta aberta que voltou cedo e vazia não vira enxurrada. Sem rede, espera mais.
+            var cheia = j && (j.pedido || j.ordens);
+            clearTimeout(ouvindo); ouvindo = setTimeout(ouve, status !== 200 ? 15000 : tocando() && (cheia || (aberta && Date.now() - ini > 5000)) ? 100 : 4000);
+        }, 25000);
+    }
+    // Conta ao celular o que está na tela. Junta notícias seguidas: no máximo uma a cada 1,2 s.
+    function relata(x) {
+        if (!chaveTv) return;
+        noAr = x; clearTimeout(telaTimer);
+        telaTimer = setTimeout(function () { telaIda = Date.now(); if (chaveTv) falaPainel('tela', { chave: chaveTv, tocando: noAr }, function () {}); }, Math.max(200, 1200 - (Date.now() - telaIda)));
     }
     function abrePedido(p) {
         if (!/^tt\d+$/.test(p.id)) return;
@@ -875,6 +900,7 @@
         this.tecla = function () {};
     }
 
+    // ---- Conta: entra pelo celular, com o QR code ou o código ----
     function Conta() {
         var eu = this, vivo = false, codigo = '', pergunta = null, troca = null, botoes = [], faz = [], i = 0;
         this.classe = 'sem-fundo'; this.no = el('section', 'conta');
