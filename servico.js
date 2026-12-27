@@ -1,10 +1,11 @@
 // Motor de torrent para o Node da TV (v4, por isso só ES5 e `new Buffer`): junta os pedaços na memória,
 // confere cada um e entrega o vídeo por http em 127.0.0.1, no mesmo formato do servidor do Stremio no Mac.
 //   /<hash>/<arquivo>?tr=<tracker>&f=<nome>   vídeo, com Range      /<hash>/stats.json   /stats.json
+ligaMotor.versao = 2;
 function ligaMotor(op) {
     'use strict';
     var net = require('net'), dgram = require('dgram'), http = require('http'), https = require('https'), crypto = require('crypto'), url = require('url'), os = require('os'), dns = require('dns');
-    var MB = 1048576, BLOCO = 16384, LIMITE = (op.memoria || 48) * MB, MAX_GENTE = op.gente || 40, MAX_ABRINDO = 36;
+    var MB = 1048576, BLOCO = 16384, LIMITE = (op.memoria || 48) * MB, MAX_GENTE = op.gente || 40;
     var TRACKERS = op.trackers || ['udp://tracker.opentrackr.org:1337/announce', 'udp://open.demonii.com:1337/announce', 'udp://open.stealth.si:80/announce', 'udp://exodus.desync.com:6969/announce', 'udp://tracker.torrent.eu.org:451/announce'];
     var ENTRADAS = op.dht || [['router.bittorrent.com', 6881], ['dht.transmissionbt.com', 6881], ['router.utorrent.com', 6881], ['dht.libtorrent.org', 25401]];
     var EU = Buffer.concat([new Buffer('-CS0100-'), crypto.randomBytes(12)]), NO = crypto.randomBytes(20), torrents = {}, desligado = false;
@@ -112,15 +113,20 @@ function ligaMotor(op) {
     }
 
     // ---- Uma pessoa do outro lado ----
-    function Pessoa(t, ip, porta) {
+    function Pessoa(t, ip, porta, prazo) {
         var eu = this, s = net.connect(porta, ip), partes = [], tem = 0, precisa = 68, apertou = false;
-        eu.t = t; eu.nome = ip + ':' + porta; eu.folego = 4; eu.preso = true; eu.pedidos = {}; eu.npedidos = 0; eu.vel = 0; eu.baixou = 0; eu.janela = 0; eu.quando = agora(); eu.desde = agora(); eu.ultimo = 0; eu.mapa = null; eu.metaId = 0; eu.livre = false; eu.vivo = false; eu.fim = false; eu.s = s;
+        eu.t = t; eu.nome = ip + ':' + porta; eu.folego = 4; eu.melhor = 0; eu.preso = true; eu.pedidos = {}; eu.npedidos = 0; eu.vel = 0; eu.baixou = 0; eu.janela = 0; eu.quando = agora(); eu.desde = agora(); eu.ultimo = 0; eu.mapa = null; eu.metaId = 0; eu.livre = false; eu.vivo = false; eu.fim = false; eu.s = s;
         s.setNoDelay(true);
-        var relogio = setTimeout(function () { eu.sai(); }, 4000);
+        var relogio = setTimeout(function () { eu.sai(); }, prazo);
         eu.sai = function () { if (eu.fim) return; eu.fim = true; clearTimeout(relogio); s.destroy(); t.saiu(eu); };
-        eu.diz = function (id, corpo) { if (eu.fim) return; s.write(Buffer.concat([u32(1 + (corpo ? corpo.length : 0)), new Buffer([id]), corpo || new Buffer(0)])); };
-        eu.pede = function (i, b, tam) { if (!eu.npedidos) eu.pediu = agora(); eu.pedidos[i + ':' + b] = agora(); eu.npedidos++; eu.diz(6, Buffer.concat([u32(i), u32(b * BLOCO), u32(tam)])); };
-        eu.larga = function (i, b, avisa, tam) { var k = i + ':' + b; if (!eu.pedidos[k]) return; delete eu.pedidos[k]; eu.npedidos--; if (avisa) eu.diz(8, Buffer.concat([u32(i), u32(b * BLOCO), u32(tam)])); };
+        var saida = [];
+        function despacha() { var l = saida; saida = []; if (!eu.fim) s.write(l.length === 1 ? l[0] : Buffer.concat(l)); }
+        // Tudo o que se diz a uma pessoa na mesma volta sai num envio só: na TV, cada envio custa caro.
+        eu.crua = function (b) { if (eu.fim) return; if (saida.push(b) === 1) process.nextTick(despacha); };
+        eu.diz = function (id, corpo) { var n = corpo ? corpo.length : 0, b = new Buffer(5 + n); b.writeUInt32BE(1 + n, 0); b[4] = id; if (n) corpo.copy(b, 5); eu.crua(b); };
+        function pedido(id, i, ini, tam) { var b = new Buffer(17); b.writeUInt32BE(13, 0); b[4] = id; b.writeUInt32BE(i, 5); b.writeUInt32BE(ini, 9); b.writeUInt32BE(tam, 13); eu.crua(b); }
+        eu.pede = function (i, b, tam) { if (!eu.npedidos) eu.pediu = agora(); eu.pedidos[i + ':' + b] = agora(); eu.npedidos++; pedido(6, i, b * BLOCO, tam); };
+        eu.larga = function (i, b, avisa, tam) { var k = i + ':' + b; if (!eu.pedidos[k]) return; delete eu.pedidos[k]; eu.npedidos--; if (avisa) pedido(8, i, b * BLOCO, tam); };
         eu.temPedaco = function (i) { return !!eu.mapa && (eu.mapa[i >> 3] & (128 >> (i & 7))) !== 0; };
         s.on('connect', function () { var r = new Buffer(8); r.fill(0); r[5] = 0x10; s.write(Buffer.concat([new Buffer([19]), new Buffer('BitTorrent protocol'), r, t.hashB, EU])); });
         s.on('error', function () { eu.sai(); }); s.on('close', function () { eu.sai(); });
@@ -161,12 +167,12 @@ function ligaMotor(op) {
     // ---- Um torrent ----
     function Torrent(hash, trackers) {
         var t = this, vistos = {}, fila = [], esperaInfo = [], metas = {}, contas = [], nasceu = agora(), ultimoAnuncio = 0;
-        t.hash = hash; t.hashB = new Buffer(hash, 'hex'); t.gente = []; t.leitores = []; t.info = null; t.total = 0; t.prontos = {}; t.fazendo = {}; t.lista = []; t.uso = 0; t.media = 0; t.baixado = 0; t.ruins = 0; t.usado = agora();
-        t.novos = function (l) { l.forEach(function (e) { var k = e[0] + ':' + e[1]; if (vistos[k] || /^(0|127)\./.test(e[0]) && !op.local) return; vistos[k] = 1; fila.push([e[0], e[1], 0]); }); t.conecta(); };
+        t.hash = hash; t.hashB = new Buffer(hash, 'hex'); t.gente = []; t.leitores = []; t.info = null; t.total = 0; t.prontos = {}; t.fazendo = {}; t.guardados = []; t.lista = []; t.uso = 0; t.media = 0; t.baixado = 0; t.ruins = 0; t.novas = []; t.usado = agora();
+        t.novos = function (l) { l.forEach(function (e) { var k = e[0] + ':' + e[1]; if (vistos[k] || /^(0|127)\./.test(e[0]) && !op.local) return; vistos[k] = 1; fila.splice(Math.floor(Math.random() * (fila.length + 1)), 0, [e[0], e[1], 0]); }); t.conecta(); };
         t.conecta = function () {
             if (t.morto || !t.leitores.length && t.info) return;
             var abrindo = 0, vivos = 0; t.gente.forEach(function (g) { if (g.vivo) vivos++; else abrindo++; });
-            while (fila.length && vivos < MAX_GENTE && abrindo < MAX_ABRINDO) { var e = fila.shift(), g = new Pessoa(t, e[0], e[1]); g.de = e; t.gente.push(g); abrindo++; }
+            while (fila.length && vivos < MAX_GENTE && abrindo < (vivos < 5 ? 64 : 30)) { var e = fila.shift(), g = new Pessoa(t, e[0], e[1], vivos < 5 ? 2500 : 4000); g.de = e; t.gente.push(g); abrindo++; }
         };
         t.chegou = function () { if (!t.primeira) t.primeira = agora() - nasceu; };
         t.saiu = function (g) { var i = t.gente.indexOf(g); if (i >= 0) t.gente.splice(i, 1); t.devolve(g); if (g.de && g.de[2] < 2 && (g.vivo || !g.de[2])) { g.de[2]++; setTimeout(function () { if (!t.morto) { fila.push(g.de); t.conecta(); } }, g.vivo ? 15000 : 45000); } if (!t.morto) setTimeout(t.conecta, 50); };
@@ -202,20 +208,38 @@ function ligaMotor(op) {
         // O que baixar agora, em ordem: para cada leitura aberta, os pedaços a partir do ponto em que ela está.
         t.planeja = function () {
             var l = [], tem = {}, usado = 0, k, vivo = true, leituras = t.leitores.slice().reverse();
-            for (k = 0; vivo; k++) { vivo = false; leituras.forEach(function (r) { var i = Math.floor(r.pos / t.tam) + k; if (r.pos >= r.fim || i * t.tam >= r.fim || k && usado >= LIMITE * 0.72) return; vivo = true; if (!tem[i]) { tem[i] = 1; l.push(i); usado += tamDe(i); } }); }
-            t.lista = l; t.naLista = tem; Object.keys(t.fazendo).forEach(function (i) { if (!tem[i]) solta(i); }); arruma(); t.gente.forEach(t.serve);
+            // A TV abre o arquivo várias vezes só para espiar. Leitura nova pede pouco e vai ganhando fôlego conforme lê.
+            leituras.forEach(function (r) { r.adiante = Math.max(4 * MB, r.lido * 6); });
+            for (k = 0; vivo; k++) { vivo = false; leituras.forEach(function (r) { var i = Math.floor(r.pos / t.tam) + k; if (r.pos >= r.fim || i * t.tam >= r.fim || k && (usado + tamDe(i) > LIMITE * 0.8 || k * t.tam > r.adiante)) return; vivo = true; if (!tem[i]) { tem[i] = 1; l.push(i); usado += tamDe(i); } }); }
+            t.lista = l; t.naLista = tem; Object.keys(t.fazendo).forEach(function (i) { if (!tem[i]) solta(i); }); arruma();
+            // Os mais rápidos escolhem primeiro: ficam com os pedaços que seguram o vídeo.
+            t.gente.slice().sort(function (a, b) { return b.melhor - a.melhor; }).forEach(t.serve);
         };
-        function arruma() {
-            if (t.uso <= LIMITE) return;
-            Object.keys(t.prontos).filter(function (i) { return !t.naLista[i]; }).sort(function (a, b) { return t.prontos[a].uso - t.prontos[b].uso; }).forEach(function (i) { if (t.uso > LIMITE) { t.uso -= t.prontos[i].b.length; delete t.prontos[i]; } });
-            Object.keys(t.fazendo).forEach(function (i) { if (t.uso > LIMITE && !t.naLista[i]) { t.uso -= t.fazendo[i].b.length; delete t.fazendo[i]; } });
+        function arruma(mais) {
+            var teto = LIMITE - (mais || 0); if (t.uso <= teto) return;
+            Object.keys(t.prontos).filter(function (i) { return !t.naLista[i]; }).sort(function (a, b) { return t.prontos[a].uso - t.prontos[b].uso; }).forEach(function (i) { if (t.uso > teto) { guarda(+i, t.prontos[i].b); t.uso -= t.prontos[i].b.length; delete t.prontos[i]; } });
+            Object.keys(t.fazendo).forEach(function (i) { if (t.uso > teto && !t.naLista[i]) { t.uso -= t.fazendo[i].b.length; delete t.fazendo[i]; } });
         }
+        // Começo e fim do arquivo têm o índice do filme, e a TV volta neles a cada pulo: uma cópia pequena fica guardada à parte.
+        function guarda(i, b) {
+            var a = t.arquivo, ini = i * t.tam; if (!a) return;
+            [[a.ini, Math.min(a.ini + 3 * MB, a.ini + a.tam)], [Math.max(a.ini, a.ini + a.tam - 3 * MB), a.ini + a.tam]].forEach(function (f) {
+                var de = Math.max(ini, f[0]), ate = Math.min(ini + b.length, f[1]); if (de >= ate || t.guardados.some(function (g) { return g.de <= de && g.ate >= ate; })) return;
+                t.guardados.push({ de: de, ate: ate, b: new Buffer(b.slice(de - ini, ate - ini)) });
+            });
+        }
+        // Onde estão os dados de uma posição: no pedaço pronto ou na cópia guardada.
+        t.acha = function (pos) {
+            var i = Math.floor(pos / t.tam), p = t.prontos[i], k, g; if (p) { p.uso = agora(); return p.b.slice(pos - i * t.tam); }
+            for (k = 0; k < t.guardados.length; k++) { g = t.guardados[k]; if (pos >= g.de && pos < g.ate) return g.b.slice(pos - g.de); }
+            return null;
+        };
         // O vídeo pulou: cancela os pedidos do trecho antigo, para o novo chegar logo. O que já veio fica, se couber.
         function solta(i) { var p = t.fazendo[i]; p.quem.forEach(function (q, b) { if (!q || !q.length) return; q.forEach(function (g) { g.larga(+i, b, true, tamBloco(p, b)); }); p.quem[b] = null; if (b < p.virgem) p.virgem = b; }); }
         function tamBloco(p, b) { return Math.min(BLOCO, p.b.length - b * BLOCO); }
         t.serve = function (g) {
             if (g.preso || !g.vivo || g.fim || !g.mapa || !t.info) return;
-            var cabe = (g.lento ? 1 : Math.floor(g.folego)) - g.npedidos, i, p, b, k, a = agora(), devagar = g.lento || g.vel < t.media * 0.35 && a - g.solto > 3000;
+            var cabe = (g.lento ? 1 : Math.floor(g.folego)) - g.npedidos, i, p, b, k, a = agora(), devagar = g.lento || g.melhor < t.media * 0.35 && a - g.solto > 3000;
             // Os dois primeiros pedaços seguram o vídeo: quem é rápido repete o que está atrasado na mão de outro.
             for (k = 0; !devagar && k < Math.min(2, t.lista.length) && cabe > 0; k++) {
                 i = t.lista[k]; p = t.fazendo[i]; if (!p || !g.temPedaco(i)) continue;
@@ -223,7 +247,7 @@ function ligaMotor(op) {
             }
             for (k = devagar && t.lista.length > 6 ? 4 : 0; k < t.lista.length && cabe > 0; k++) {
                 i = t.lista[k]; if (t.prontos[i] || !g.temPedaco(i)) continue; p = t.fazendo[i];
-                if (!p) { if (t.uso > LIMITE * 1.25 && k > 1) break; p = t.fazendo[i] = { b: new Buffer(tamDe(i)), quem: [], tem: [], falta: Math.ceil(tamDe(i) / BLOCO), virgem: 0 }; t.uso += p.b.length; }
+                if (!p) { if (t.uso + tamDe(i) > LIMITE) { arruma(tamDe(i)); if (t.uso + tamDe(i) > LIMITE && k > 1) break; } p = t.fazendo[i] = { b: new Buffer(tamDe(i)), quem: [], tem: [], falta: Math.ceil(tamDe(i) / BLOCO), virgem: 0, conta: crypto.createHash('sha1'), feitos: 0 }; t.uso += p.b.length; }
                 for (b = p.virgem; b * BLOCO < p.b.length && cabe > 0; b++) if (!p.tem[b] && !(p.quem[b] && p.quem[b].length)) { p.quem[b] = [g]; g.pede(i, b, tamBloco(p, b)); cabe--; if (b === p.virgem) p.virgem++; }
             }
         };
@@ -231,15 +255,18 @@ function ligaMotor(op) {
         t.bloco = function (g, i, ini, d) {
             var b = ini / BLOCO, p = t.fazendo[i]; g.larga(i, b); g.baixou += d.length; g.janela += d.length; g.ultimo = agora(); g.lento = false; g.lentoEm = 0; if (g.folego < 160) g.folego++; t.baixado += d.length;
             if (p && b === Math.floor(b) && !p.tem[b] && d.length === tamBloco(p, b)) {
-                d.copy(p.b, ini); p.tem[b] = 1; p.falta--; (p.quem[b] || []).forEach(function (o) { if (o !== g) o.larga(i, b, true, d.length); }); p.quem[b] = null; (p.deu = p.deu || []).indexOf(g) < 0 && p.deu.push(g);
+                d.copy(p.b, ini); p.tem[b] = 1; p.falta--;
+                // Confere conforme chega, em ordem: um pedaço de 16 MB de uma vez pararia a TV.
+                while (p.tem[p.feitos]) { p.conta.update(p.b.slice(p.feitos * BLOCO, p.feitos * BLOCO + tamBloco(p, p.feitos))); p.feitos++; }
+                (p.quem[b] || []).forEach(function (o) { if (o !== g) o.larga(i, b, true, d.length); }); p.quem[b] = null; (p.deu = p.deu || []).indexOf(g) < 0 && p.deu.push(g);
                 if (!p.falta) termina(i, p);
             }
             t.serve(g);
         };
         function termina(i, p) {
             delete t.fazendo[i];
-            if (!igual(sha1(p.b), t.digitais.slice(i * 20, i * 20 + 20))) { t.uso -= p.b.length; t.ruins++; p.deu.forEach(function (g) { g.erros = (g.erros || 0) + 1; if (p.deu.length === 1 || g.erros > 2) { g.de[2] = 9; g.sai(); } }); return; }
-            t.prontos[i] = { b: p.b, uso: agora() }; t.gente.forEach(function (g) { if (g.vivo) g.diz(4, u32(i)); });
+            if (!igual(p.conta.digest(), t.digitais.slice(i * 20, i * 20 + 20))) { t.uso -= p.b.length; t.ruins++; p.deu.forEach(function (g) { g.erros = (g.erros || 0) + 1; if (p.deu.length === 1 || g.erros > 2) { g.de[2] = 9; g.sai(); } }); return; }
+            t.prontos[i] = { b: p.b, uso: agora() }; t.novas.push(i);
             arruma(); t.leitores.slice().forEach(function (r) { r.anda(); });
         }
         // Devolver também: manda a quem pede o que ainda está na memória, até 4 pessoas e sem disputar com o vídeo.
@@ -250,13 +277,15 @@ function ligaMotor(op) {
         t.velocidade = function () { var n = 0; contas.forEach(function (x) { n += x; }); return contas.length ? n / contas.length : 0; };
         var antes = 0, laco = setInterval(function () {
             var a = agora(); contas.push(t.baixado - antes); antes = t.baixado; if (contas.length > 5) contas.shift(); t.enviou = 0;
-            var soma = 0, quantos = 0; t.gente.forEach(function (g) { if (g.vel > 0) { soma += g.vel; quantos++; } }); t.media = quantos ? soma / quantos : 0;
+            var soma = 0, quantos = 0, novas = t.novas.filter(function (i) { return t.prontos[i]; }); t.novas = [];
+            if (novas.length) { var aviso = Buffer.concat(novas.map(function (i) { return Buffer.concat([u32(5), new Buffer([4]), u32(i)]); })); t.gente.forEach(function (g) { if (g.vivo) g.crua(aviso); }); }
+            t.gente.forEach(function (g) { if (g.melhor > 0) { soma += g.melhor; quantos++; } }); t.media = quantos ? soma / quantos : 0;
             t.gente.slice().forEach(function (g) {
-                g.vel = g.vel ? g.vel * 0.7 + g.janela * 0.3 : g.janela; g.janela = 0; if (!g.vivo) return; g.folego = Math.max(4, Math.min(g.folego, 6 + g.vel * 3 / BLOCO));
+                g.vel = g.vel ? g.vel * 0.7 + g.janela * 0.3 : g.janela; g.janela = 0; g.melhor = Math.max(g.vel, g.melhor * 0.985); if (!g.vivo) return; g.folego = Math.max(4, Math.min(g.folego, 6 + g.melhor * 3 / BLOCO));
                 var parado = a - Math.max(g.ultimo, g.pediu || a);
                 if (g.npedidos && parado > 4000 && !g.lento) { g.lento = true; g.lentoEm = g.lentoEm || a; t.devolve(g); t.serve(g); }
                 if (g.lentoEm && a - g.lentoEm > 25000 || g.preso && a - g.desde > 60000 && a - g.ultimo > 60000 && fila.length) g.sai();
-                else if (a - (g.falei || g.desde) > 60000) { g.falei = a; g.s.write(u32(0)); }
+                else if (a - (g.falei || g.desde) > 60000) { g.falei = a; g.crua(u32(0)); }
                 if (!t.info && g.metaId && a - (g.pediMeta || 0) > 3000) { g.pediMeta = a; t.pedeMeta(g); }
             });
             t.gente.forEach(t.serve); t.conecta();
@@ -264,7 +293,7 @@ function ligaMotor(op) {
             if (t.leitores.length && a - ultimoAnuncio > (bons < 4 ? 15000 : bons < 15 ? 60000 : 300000)) t.procura();
             if (t.leitores.length) t.usado = a; else if (a - t.usado > (op.descanso || 180000)) t.morre();
         }, 1000);
-        t.morre = function () { if (t.morto) return; t.morto = true; clearInterval(laco); t.gente.slice().forEach(function (g) { g.sai(); }); t.prontos = {}; t.fazendo = {}; t.uso = 0; delete torrents[hash]; };
+        t.morre = function () { if (t.morto) return; t.morto = true; clearInterval(laco); t.gente.slice().forEach(function (g) { g.sai(); }); t.prontos = {}; t.fazendo = {}; t.guardados = []; t.uso = 0; delete torrents[hash]; };
         t.resumo = function () { var v = t.gente.filter(function (g) { return g.vivo; }); return { nome: t.nome || '', peers: v.length, livres: v.filter(function (g) { return !g.preso; }).length, fila: fila.length, achados: Object.keys(vistos).length, downloadSpeed: Math.round(t.velocidade()), baixado: t.baixado, memoria: t.uso, ruins: t.ruins, primeira: t.primeira || 0, ficha: t.comFicha || 0, leituras: t.leitores.length, pedaco: t.tam || 0 }; };
         t.procura();
     }
@@ -278,24 +307,24 @@ function ligaMotor(op) {
         var h = { 'Content-Type': TIPOS[arq.nome.split('.').pop().toLowerCase()] || 'application/octet-stream', 'Content-Length': z - a + 1, 'Accept-Ranges': 'bytes' };
         if (m) h['Content-Range'] = 'bytes ' + a + '-' + z + '/' + arq.tam;
         r.writeHead(m ? 206 : 200, h); if (q.method === 'HEAD') { r.end(); return; }
-        var l = { pos: arq.ini + a, fim: arq.ini + z + 1 }, cheio = false, acabou = false, ultimo = -1;
+        var l = { pos: arq.ini + a, fim: arq.ini + z + 1, lido: 0, adiante: 0 }, cheio = false, acabou = false, ultimo = -1; t.arquivo = arq;
         function larga() { if (acabou) return; acabou = true; var i = t.leitores.indexOf(l); if (i >= 0) t.leitores.splice(i, 1); t.usado = agora(); if (t.leitores.length) t.planeja(); }
         l.anda = function () {
             while (!acabou && !cheio && l.pos < l.fim) {
-                var i = Math.floor(l.pos / t.tam), p = t.prontos[i]; if (i !== ultimo) { ultimo = i; t.planeja(); p = t.prontos[i]; } if (!p) return;
-                var o = l.pos - i * t.tam, b = p.b.slice(o, Math.min(p.b.length, o + 131072, o + l.fim - l.pos)); p.uso = agora(); l.pos += b.length;
+                var b = t.acha(l.pos), i = Math.floor(l.pos / t.tam); if (i !== ultimo) { ultimo = i; if (!b || t.prontos[i]) t.planeja(); b = t.acha(l.pos); } if (!b) return;
+                b = b.slice(0, Math.min(131072, l.fim - l.pos)); l.pos += b.length; l.lido += b.length;
                 if (!r.write(b)) { cheio = true; r.once('drain', function () { cheio = false; l.anda(); }); }
             }
             if (!acabou && l.pos >= l.fim) { larga(); r.end(); }
         };
-        r.on('close', larga); r.on('error', larga); t.leitores.push(l); t.planeja(); t.conecta(); l.anda();
+        r.on('close', larga); r.on('error', larga); t.leitores.push(l); if (!t.acha(l.pos)) t.planeja(); t.conecta(); l.anda();
     }
-    var atraso = 0, batida = agora(), pulso = setInterval(function () { var a = agora(); atraso = Math.max(atraso * 0.98, a - batida - 200); batida = a; }, 200);
-    var servidor = http.createServer(function (q, r) {
-        var u = url.parse(q.url, true), c = u.pathname.split('/'), hash = (c[1] || '').toLowerCase(), o = q.headers.origin, t;
+    var atraso = 0, batida = agora(), pulso = setInterval(function () { var a = agora(); atraso = Math.max(atraso * 0.98, a - batida - 200); batida = a; if (op.aoSobrar && a - chamado > (op.sobra || 300000) && !Object.keys(torrents).length) { desliga(); op.aoSobrar(); } }, 200);
+    var chamado = agora(), servidor = http.createServer(function (q, r) {
+        chamado = agora(); var u = url.parse(q.url, true), c = u.pathname.split('/'), hash = (c[1] || '').toLowerCase(), o = q.headers.origin, t;
         if (o && (/^http:\/\/127\.0\.0\.1:\d+$/.test(o) || o === 'null' || o === 'file://')) r.setHeader('Access-Control-Allow-Origin', o);
         function json(x) { r.writeHead(200, { 'Content-Type': 'application/json' }); r.end(JSON.stringify(x)); }
-        if (u.pathname === '/stats.json') { var m = process.memoryUsage(); json({ motor: 1, node: process.version, memoria: m.rss, livre: os.freemem(), total: os.totalmem(), atraso: Math.round(atraso), torrents: Object.keys(torrents).length }); return; }
+        if (u.pathname === '/stats.json') { var m = process.memoryUsage(); json({ motor: 1, versao: ligaMotor.versao, node: process.version, memoria: m.rss, livre: os.freemem(), total: os.totalmem(), atraso: Math.round(atraso), torrents: Object.keys(torrents).length }); return; }
         if (!/^[0-9a-f]{40}$/.test(hash)) { r.writeHead(404); r.end(); return; }
         t = torrents[hash];
         if (c[2] === 'stats.json') { if (t) json(t.resumo()); else { r.writeHead(404); r.end(); } return; }
