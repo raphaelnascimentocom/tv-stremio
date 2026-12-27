@@ -147,6 +147,8 @@ h1, h2, .nome { font-weight: 700; letter-spacing: -0.04em; line-height: 1; }
 .barra .acoes .botao { height: 72px; line-height: 70px; margin: 0 10px; }
 .barra .acoes .botao.redondo { width: 72px; padding: 16px; line-height: 0; }
 .barra .acoes .botao.redondo svg { width: 40px; height: 40px; }
+.barra .nome-botao { color: var(--tinta); position: absolute; left: 0; width: 1920px; top: 206px; text-align: center; font-size: 34px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.barra .acoes .numero { display: block; margin: 0 -16px; line-height: 40px; font-size: 24px; font-weight: 700; letter-spacing: -0.02em; text-align: center; }
 .legenda { position: absolute; left: 160px; width: 1600px; bottom: 60px; text-align: center; white-space: pre-line; font-weight: 700; font-size: 54px; line-height: 1.25; color: var(--legenda);
     text-shadow: 3px 0 0 #000, -3px 0 0 #000, 0 3px 0 #000, 0 -3px 0 #000, 2px 2px 0 #000, -2px 2px 0 #000, 2px -2px 0 #000, -2px -2px 0 #000; }
 .barra.visivel ~ .legenda { bottom: 346px; }

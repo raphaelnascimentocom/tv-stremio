@@ -18,7 +18,11 @@
     }
     function por(pai) { for (var i = 1; i < arguments.length; i++) if (arguments[i]) pai.appendChild(arguments[i]); return pai; }
     // Ícones em linha, na cor do texto. São desenho puro: não baixam nada.
-    var ICONES = { lupa: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.4 15.4L20.5 20.5"/>', toca: '<path d="M8 5.2v13.6L19 12z" fill="currentColor"/>', pausa: '<path d="M8.5 5.5v13M15.5 5.5v13"/>' };
+    var ICONES = { lupa: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.4 15.4L20.5 20.5"/>', toca: '<path d="M8 5.2v13.6L19 12z" fill="currentColor"/>', pausa: '<path d="M8.5 5.5v13M15.5 5.5v13"/>',
+        balao: '<rect x="2.8" y="4.8" width="18.4" height="14.4" rx="3.6"/><path d="M7.2 14.6h5M16 14.6h.8"/>',
+        links: '<path d="M10.2 13.6a4.1 4.1 0 0 0 6.2.4l2.7-2.7a4.1 4.1 0 0 0-5.8-5.8l-1.5 1.5"/><path d="M13.8 10.4a4.1 4.1 0 0 0-6.2-.4l-2.7 2.7a4.1 4.1 0 0 0 5.8 5.8l1.5-1.5"/>',
+        velocidade: '<path d="M5 18.4a9.2 9.2 0 1 1 14 0"/><path d="M12 13.4l3.9-4.6"/>',
+        comeco: '<path d="M3.6 4.6v5.2h5.2"/><path d="M4.2 9.6a8.5 8.5 0 1 1-.6 4.6"/>' };
     function icone(n) { var s = el('span', 'icone ' + n); s.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICONES[n] + '</svg>'; return s; }
     function botaoIcone(n, nome) { var b = el('div', 'botao redondo'); por(b, icone(n)); b.setAttribute('aria-label', nome); return b; }
     var DONO = 'Rapha';
@@ -644,9 +648,9 @@
         v.setAttribute('playsinline', ''); v.preload = 'auto';
         por(barra, el('h2', '', t.nome + (ep ? ', T' + ep[0] + ' E' + ep[1] : '')), fim, por(linha, cheio), tempo, resta, acoes);
         por(this.no, v, barra, legenda, aviso);
-        var bPausa = botaoIcone('pausa', 'Pausar'), pausado = false, bLeg = el('div', 'botao', 'Legenda'), bLink = el('div', 'botao', 'Links'), bVel = el('div', 'botao', 'Velocidade 1x'), bZero = el('div', 'botao', 'Do começo');
+        var bPausa = botaoIcone('pausa', 'Pausar'), pausado = false, bLeg = botaoIcone('balao', 'Legenda'), bLink = botaoIcone('links', 'Links'), bVel = botaoIcone('velocidade', 'Velocidade 1x'), bZero = botaoIcone('comeco', 'Do começo'), rotulo = el('div', 'nome-botao');
         var botoes = [bPausa, bLeg, bLink, bVel, bZero], faz = [pausa, abreLegenda, abreLinks, mudaVelocidade, function () { vaiPara(0); }];
-        bVel.style.width = '330px';
+        por(barra, rotulo);
         botoes.forEach(function (b, k) { clique(b, function () { i = k; nos = true; faz[k](); mostraBarra(); }); por(acoes, b); });
         this.no.addEventListener('click', function () { if (!painel) { pausa(); mostraBarra(); } });
 
@@ -664,14 +668,16 @@
         // O celular mostra isto na tela de controle. sessao separa este filme do anterior: toque velho não vale aqui.
         var sessao = Date.now().toString(36), idiomaAntes = idioma || 'pob';
         function avisa() {
-            if (!fechado) relata({ s: sessao, id: t.id, tipo: t.tipo, nome: t.nome, ep: ep ? 'T' + ep[0] + ' E' + ep[1] : '', t: Math.round(alvo === null ? v.currentTime : alvo), d: Math.round(v.duration || 0), p: v.paused && !carregando, c: carregando || !comecou, x: parado, l: !!idioma, v: velocidade });
+            if (!fechado) relata({ s: sessao, id: t.id, tipo: t.tipo, nome: t.nome, ep: ep ? 'T' + ep[0] + ' E' + ep[1] : '', t: Math.round(alvo === null ? v.currentTime : alvo), d: Math.round(v.duration || 0), p: v.paused && !carregando, c: carregando || !comecou, x: parado, l: !!idioma, i: idioma, is: lista && lista.map(function (l) { return l.c; }), v: velocidade });
         }
         this.ordem = function (o) {
             if (o.s !== sessao || fechado || parado) return;
             if (o.a === 'toca') { if (v.paused) roda(); } else if (o.a === 'pausa') v.pause();
             else if (o.a === 'pula') vaiPara((alvo === null ? v.currentTime : alvo) + o.v);
+            else if (o.a === 'vai') vaiPara(o.v); else if (o.a === 'velocidade') usaVelocidade(o.v);
             else if (o.a === 'legenda') {
-                if (o.v) { var tem = (lista || []).filter(function (l) { return l.c === idiomaAntes; })[0] || (lista || [])[0]; usaIdioma(tem ? tem.c : idiomaAntes); }
+                if (typeof o.v === 'string' && o.v) usaIdioma(o.v);
+                else if (o.v) { var tem = (lista || []).filter(function (l) { return l.c === idiomaAntes; })[0] || (lista || [])[0]; usaIdioma(tem ? tem.c : idiomaAntes); }
                 else { usaIdioma(''); recado('Legenda desligada'); }
             }
             mostraBarra();
@@ -744,7 +750,13 @@
         function roda() { var p = v.play(); if (p && p.catch) p.catch(function () { if (!fechado && v.paused) { recado(''); mostraBarra(); } }); }
         function pausa() { if (v.paused) roda(); else v.pause(); }
         function recado(x, fica) { clearTimeout(recadoTimer); aviso.textContent = x; if (x && !fica) recadoTimer = setTimeout(function () { aviso.textContent = ''; }, 3500); }
-        function mudaVelocidade() { var V = [1, 1.25, 1.5, 0.75]; velocidade = V[(V.indexOf(velocidade) + 1) % V.length]; v.playbackRate = velocidade; }
+        function mudaVelocidade() { var V = [1, 1.25, 1.5, 0.75]; usaVelocidade(V[(V.indexOf(velocidade) + 1) % V.length]); }
+        // Fora do normal, o número entra no lugar do ícone.
+        function usaVelocidade(x) {
+            var nome = String(x).replace('.', ',') + 'x';
+            velocidade = x; v.playbackRate = x; bVel.setAttribute('aria-label', 'Velocidade ' + nome);
+            bVel.textContent = ''; por(bVel, x === 1 ? icone('velocidade') : el('span', 'numero', nome));
+        }
 
         // Junta os toques e pula uma vez só: com vídeo convertido, cada pulo custa segundos.
         function vaiPara(s) {
@@ -769,7 +781,8 @@
             if (barra.classList.contains('visivel') && d) {
                 cheio.style.transform = 'scaleX(' + s / d + ')'; tempo.textContent = relogio(s * 1000);
                 resta.textContent = 'Faltam ' + relogio((d - s) * 1000); fim.textContent = 'Termina às ' + hora(new Date(Date.now() + (d - s) * 1000 / velocidade));
-                if (v.paused !== pausado) { pausado = v.paused; bPausa.textContent = ''; por(bPausa, icone(pausado ? 'toca' : 'pausa')); bPausa.setAttribute('aria-label', pausado ? 'Tocar' : 'Pausar'); } bVel.textContent = 'Velocidade ' + String(velocidade).replace('.', ',') + 'x';
+                if (v.paused !== pausado) { pausado = v.paused; bPausa.textContent = ''; por(bPausa, icone(pausado ? 'toca' : 'pausa')); bPausa.setAttribute('aria-label', pausado ? 'Tocar' : 'Pausar'); }
+                var nome = nos && !painel ? botoes[i].getAttribute('aria-label') : ''; if (rotulo.textContent !== nome) rotulo.textContent = nome;
             }
             if (faixa && alvo === null) { var m = v.currentTime * 1000 - atraso; for (var k = 0; k < faixa.length; k++) if (m >= faixa[k].a && m < faixa[k].b) { x = faixa[k].t; break; } }
             if (legenda.textContent !== x) legenda.textContent = x;
@@ -781,7 +794,7 @@
                 if (fechado) return;
                 if (erro || !j) { if (++tentativas < 8) setTimeout(function () { if (!fechado) buscaLegendas(); }, 2500); return; }
                 lista = ORDEM.map(function (c) { return { c: c, url: (j.subtitles.filter(function (s) { return s.lang === c; })[0] || {}).url }; }).filter(function (x) { return x.url; });
-                if (idioma) usaIdioma(idioma, true);
+                if (idioma) usaIdioma(idioma, true); else avisa();
                 if (painel && painel.legenda) { fechaPainel(); abreLegenda(); }
             });
         }
