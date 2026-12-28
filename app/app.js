@@ -265,13 +265,13 @@
     function diz(texto) { if (fala.textContent !== texto) fala.textContent = texto || ''; }
 
     // Primeiro a cena pequena (uns 20 KB), que chega na hora. A de 1920 px é o que mais pesa nesta TV: só entra quando o foco para.
-    var fundos = document.querySelectorAll('#fundo img'), fundoVez = 0, fundoId = null, fundoInteiro = null, fundoTimer = null;
+    var fundos = document.querySelectorAll('#fundo img'), fundoVez = 0, fundoId = null, fundoInteiro = null, fundoPequeno = null, fundoTimer = null;
     function fundo(id, ja) {
         if (id === fundoId) return;
         fundoId = id; clearTimeout(fundoTimer);
         if (id === fundoInteiro) return;
         fundoTimer = setTimeout(function () {
-            poeFundo(id, 'background/small', function () { fundoTimer = setTimeout(function () { poeFundo(id, 'background/medium'); }, ja ? 0 : 700); });
+            poeFundo(id, 'background/small', function () { fundoPequeno = id; depoisDaAbertura(function () { if (id === fundoId) fundoTimer = setTimeout(function () { poeFundo(id, 'background/medium'); }, ja ? 0 : 700); }); });
         }, ja ? 0 : 160);
     }
     function poeFundo(id, tipo, depois) {
@@ -1073,42 +1073,60 @@
     }
 
     // ---- Abertura ----
-    // A pílula do painel acende do escuro junto com o som e pousa no botão do menu. O movimento é todo CSS (opacity e transform),
-    // então segue liso enquanto a tela inicial se monta por baixo. Qualquer tecla pula; filme pedido pelo celular também.
-    var fimDaAbertura = null;
+    // A pílula do painel acende do escuro junto com o som e pousa no botão do menu. Qualquer tecla pula.
+    // O arranque é a hora mais pesada nesta TV. Por isso ela espera a cena, o som e quadros no ritmo antes de começar,
+    // acaba quando a pílula pousa (nunca pelo relógio) e o resto do arranque, com a cena de 1920 px, só vem depois dela.
+    var fimDaAbertura = null, aposAbertura = [], ESPERA_ABERTURA = 3500;
+    function depoisDaAbertura(f) { if (fimDaAbertura) aposAbertura.push(f); else f(); }
     function somDaAbertura(cb) {
         var C = window.AudioContext || window.webkitAudioContext, ctx, b, a, i;
         if (!C || typeof SOM_ABERTURA === 'undefined') { cb(null); return; }
         try {
-            ctx = new C(); b = atob(SOM_ABERTURA); a = new Uint8Array(b.length); for (i = 0; i < b.length; i++) a[i] = b.charCodeAt(i);
+            ctx = new C(); if (ctx.state === 'suspended' && ctx.resume) ctx.resume();
+            b = atob(SOM_ABERTURA); a = new Uint8Array(b.length); for (i = 0; i < b.length; i++) a[i] = b.charCodeAt(i);
             ctx.decodeAudioData(a.buffer, function (x) { cb({ ctx: ctx, dados: x }); }, function () { cb(null); });
         } catch (e) { cb(null); }
     }
     function abertura() {
         if (window.__semAbertura || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
-        var no = el('div', 'abertura'), volume = null, foi = false, acabou = false, prazo;
+        var no = el('div', 'abertura'), volume = null, som, foi = false, acabou = false, prazo, nasceu = Date.now(), ult = 0, bons = 0, medida = { espera: 0, som: 0, quadros: 0, pior: 0, lentos: 0, fim: 'relogio' };
         por(no, el('div', 'escuro'), el('div', 'luz'), el('div', 'disco'), por(el('div', 'pil'), el('i'))); por(palco, no); palco.classList.add('abrindo-app');
         function fim() {
             if (acabou) return; acabou = true; clearTimeout(prazo); fimDaAbertura = null;
             document.removeEventListener('keydown', tecla, true); palco.classList.remove('abrindo-app'); palco.removeChild(no);
+            aposAbertura.splice(0).forEach(function (f) { f(); });
+            // Medida para o Mac de casa, enquanto a abertura está em teste na TV (escuta.py na porta 8765). Sem ninguém ouvindo, nada acontece.
+            medida.durou = Date.now() - nasceu - medida.espera; new Image().src = 'http://' + mac + ':8765/?m=' + encodeURIComponent('abertura ' + JSON.stringify(medida));
         }
+        function conta60(t) { if (acabou) return; if (ult) { var d = Math.round(t - ult); medida.quadros++; if (d > medida.pior) medida.pior = d; if (d > 50) medida.lentos++; } ult = t; requestAnimationFrame(conta60); }
         function pula() {
             if (acabou || no.classList.contains('some')) return;
             if (volume) { volume.gain.setValueAtTime(1, volume.context.currentTime); volume.gain.linearRampToValueAtTime(0, volume.context.currentTime + .2); }
-            foi = true; no.classList.add('some'); clearTimeout(prazo); prazo = setTimeout(fim, 180);
+            medida.fim = 'pulou'; foi = true; no.classList.add('some'); clearTimeout(prazo); prazo = setTimeout(fim, 180);
         }
         function tecla(e) { e.preventDefault(); e.stopImmediatePropagation(); pula(); }
-        function comeca(som) {
-            if (foi || acabou) return; foi = true;
+        // O som está pronto quando já foi aberto e a saída de áudio da TV começou a andar. As imagens vêm da internet: por elas, só 1,5 s.
+        function tudoPronto() {
+            return bons >= 10 && som !== undefined && (!som || som.ctx.currentTime > 0) && (Date.now() - nasceu > 1500 || fundoPequeno === fundoId &&
+                [].every.call(palco.querySelectorAll('img'), function (i) { return !i.getAttribute('src') || i.complete; }));
+        }
+        function espera(t) {
+            if (foi) return;
+            bons = ult && t - ult < 40 ? bons + 1 : 0; ult = t;
+            if (tudoPronto() || Date.now() - nasceu > ESPERA_ABERTURA) comeca(); else requestAnimationFrame(espera);
+        }
+        function comeca() {
+            if (foi || acabou) return; foi = true; clearTimeout(prazo);
             if (som) try {
                 var n = som.ctx.createBufferSource(); volume = som.ctx.createGain(); n.buffer = som.dados; n.connect(volume); volume.connect(som.ctx.destination);
                 n.onended = function () { som.ctx.close(); }; n.start(0);
             } catch (e) { volume = null; }
-            no.classList.add('vai'); prazo = setTimeout(fim, 2650);
+            medida.espera = Date.now() - nasceu; medida.som = volume ? 1 : 0; medida.pronto = [bons, som === undefined ? 'sem' : som ? +som.ctx.currentTime.toFixed(2) : 'erro', fundoPequeno === fundoId ? 1 : 0];
+            no.classList.add('vai'); prazo = setTimeout(fim, 8000); ult = 0; requestAnimationFrame(conta60);
         }
+        no.addEventListener('animationend', function (e) { if (e.animationName === 'ab-voa') { medida.fim = 'pousou'; fim(); } });
         fimDaAbertura = pula; document.addEventListener('keydown', tecla, true);
-        // Som que demora não segura a tela.
-        somDaAbertura(comeca); setTimeout(function () { comeca(null); }, 700);
+        somDaAbertura(function (s) { som = s; }); requestAnimationFrame(espera); prazo = setTimeout(comeca, ESPERA_ABERTURA + 500);
     }
 
     // ---- Controle ----
@@ -1129,11 +1147,11 @@
 
     monta();
     var inicio = new Inicio(); abre(inicio); abertura();
-    if (conta) atualizaConta(conta.chave, function (erro) {
+    if (conta) depoisDaAbertura(function () { if (conta) atualizaConta(conta.chave, function (erro) {
         if (erro === 'sessao') saiDaConta();
         if ((!erro || erro === 'sessao') && atual() === inicio && !mexeu) inicio.entra();
-    });
+    }); });
     if (INSTALADO) setTimeout(atualizaMotor, 20000);
-    setTimeout(ouve, 3000); setTimeout(pedeClima, 1500);
+    depoisDaAbertura(function () { setTimeout(ouve, 3000); setTimeout(pedeClima, 1500); });
     window.__tvok = true;
 })();
