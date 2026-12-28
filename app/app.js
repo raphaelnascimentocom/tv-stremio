@@ -381,7 +381,7 @@
         por(tela, t.no);
         if (t.entra) t.entra();
     }
-    function abre(t) { if (atual() && atual().sai) atual().sai(); pilha.push(t); mostra(t); }
+    function abre(t) { if (fimDaAbertura) fimDaAbertura(); if (atual() && atual().sai) atual().sai(); pilha.push(t); mostra(t); }
     function volta() {
         if (pilha.length < 2) return;
         var t = pilha.pop(); if (t.sai) t.sai();
@@ -1072,6 +1072,45 @@
         this.tecla = function (k) { if (eu.escolhe) eu.escolhe(k); };
     }
 
+    // ---- Abertura ----
+    // A pílula do painel acende do escuro junto com o som e pousa no botão do menu. O movimento é todo CSS (opacity e transform),
+    // então segue liso enquanto a tela inicial se monta por baixo. Qualquer tecla pula; filme pedido pelo celular também.
+    var fimDaAbertura = null;
+    function somDaAbertura(cb) {
+        var C = window.AudioContext || window.webkitAudioContext, ctx, b, a, i;
+        if (!C || typeof SOM_ABERTURA === 'undefined') { cb(null); return; }
+        try {
+            ctx = new C(); b = atob(SOM_ABERTURA); a = new Uint8Array(b.length); for (i = 0; i < b.length; i++) a[i] = b.charCodeAt(i);
+            ctx.decodeAudioData(a.buffer, function (x) { cb({ ctx: ctx, dados: x }); }, function () { cb(null); });
+        } catch (e) { cb(null); }
+    }
+    function abertura() {
+        if (window.__semAbertura || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+        var no = el('div', 'abertura'), volume = null, foi = false, acabou = false, prazo;
+        por(no, el('div', 'escuro'), el('div', 'luz'), el('div', 'disco'), por(el('div', 'pil'), el('i'))); por(palco, no); palco.classList.add('abrindo-app');
+        function fim() {
+            if (acabou) return; acabou = true; clearTimeout(prazo); fimDaAbertura = null;
+            document.removeEventListener('keydown', tecla, true); palco.classList.remove('abrindo-app'); palco.removeChild(no);
+        }
+        function pula() {
+            if (acabou || no.classList.contains('some')) return;
+            if (volume) { volume.gain.setValueAtTime(1, volume.context.currentTime); volume.gain.linearRampToValueAtTime(0, volume.context.currentTime + .2); }
+            foi = true; no.classList.add('some'); clearTimeout(prazo); prazo = setTimeout(fim, 180);
+        }
+        function tecla(e) { e.preventDefault(); e.stopImmediatePropagation(); pula(); }
+        function comeca(som) {
+            if (foi || acabou) return; foi = true;
+            if (som) try {
+                var n = som.ctx.createBufferSource(); volume = som.ctx.createGain(); n.buffer = som.dados; n.connect(volume); volume.connect(som.ctx.destination);
+                n.onended = function () { som.ctx.close(); }; n.start(0);
+            } catch (e) { volume = null; }
+            no.classList.add('vai'); prazo = setTimeout(fim, 2650);
+        }
+        fimDaAbertura = pula; document.addEventListener('keydown', tecla, true);
+        // Som que demora não segura a tela.
+        somDaAbertura(comeca); setTimeout(function () { comeca(null); }, 700);
+    }
+
     // ---- Controle ----
     var mexeu = false, MIDIA = [10252, 179, 415, 19, 417, 412, 413];
     document.addEventListener('keydown', function (e) {
@@ -1089,7 +1128,7 @@
     window.addEventListener('beforeunload', function () { var t = atual(); if (t && t.sai) t.sai(); });
 
     monta();
-    var inicio = new Inicio(); abre(inicio);
+    var inicio = new Inicio(); abre(inicio); abertura();
     if (conta) atualizaConta(conta.chave, function (erro) {
         if (erro === 'sessao') saiDaConta();
         if ((!erro || erro === 'sessao') && atual() === inicio && !mexeu) inicio.entra();
