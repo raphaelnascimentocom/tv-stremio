@@ -104,19 +104,20 @@
     }
     function resumo(t) { return { id: t.id, tipo: t.tipo, nome: t.nome, frase: t.frase, ano: t.ano, min: t.min, nota: t.nota, capa: t.capa }; }
     function andou(id) { for (var i = 0; i < andamento.length; i++) if (andamento[i].id === id) return andamento[i]; return null; }
-    function salvaAndamento(t, parte, ep) {
-        progresso[t.id] = { id: t.id, parte: +parte.toFixed(4), t: ep ? ep[0] : 0, e: ep ? ep[1] : 0, quando: Date.now(), ficha: resumo(t) };
+    function salvaAndamento(t, parte, ep, cod) {
+        progresso[t.id] = { cod: cod, id: t.id, parte: +parte.toFixed(4), t: ep ? ep[0] : 0, e: ep ? ep[1] : 0, quando: Date.now(), ficha: resumo(t) };
         guarda('progresso', progresso); monta();
     }
     function mudaLista(t) { naLista[t.id] = minhaLista.indexOf(t.id) >= 0 ? false : resumo(t); guarda('naLista', naLista); monta(); }
 
     // ---- Links ----
-    var cacheLinks = {};
+    var cacheLinks = {}, LINKS_NA_TELA = 20;
     function resolucao(x) { return /2160p|\b4k\b|\buhd\b/i.test(x) ? '4K' : /1080p/i.test(x) ? '1080p' : /720p/i.test(x) ? '720p' : /480p|576p|dvd|\bsd\b/i.test(x) ? '480p' : ''; }
     function lerLink(s, serie) {
         var h = s.behaviorHints || {}, resto = [s.title, s.description, h.filename].join('\n'), tudo = (s.name || '') + '\n' + resto, m;
         if ((!s.infoHash && !/^https?:/.test(s.url || '')) || h.proxyHeaders) return null;
         var l = { hash: s.infoHash && s.infoHash.toLowerCase(), idx: s.fileIdx, arquivo: h.filename, trackers: s.sources || [], url: s.infoHash ? '' : s.url };
+        l.nome = (h.filename || s.title || s.description || '').split('\n')[0].trim();
         l.res = resolucao(s.name || '') || resolucao(resto);
         l.h265 = /x265|h[. ]?265|hevc/i.test(tudo); l.pt = /dublado|dual.?[aá]udio|🇧🇷|🇵🇹/i.test(tudo);
         // Medido nesta TV: DTS e TrueHD tocam sem som nenhum.
@@ -134,6 +135,11 @@
         if (/\b3d\b/i.test(tudo)) n -= 100;
         l.nota = n; return l;
     }
+    // O link é o arquivo (torrent e número do arquivo, ou endereço), nunca o nome nem a posição na lista. O código curto vai ao celular.
+    function codigoLink(l) { var x = l.hash ? l.hash + ':' + l.idx : l.url, h = 5381; for (var k = 0; k < x.length; k++) h = (h * 33 ^ x.charCodeAt(k)) >>> 0; return h.toString(36); }
+    function posicaoLink(links, cod) { for (var k = 0; k < links.length; k++) if (codigoLink(links[k]) === cod) return k; return -1; }
+    // Continuar abre o mesmo arquivo de antes, se ele ainda estiver na lista.
+    function linkDeAntes(t, ep, links) { var g = progresso[t.id]; return g && g.cod && (!ep || g.t === ep[0] && g.e === ep[1]) ? Math.max(0, posicaoLink(links, g.cod)) : 0; }
     function idVideo(t, ep) { return t.id + (t.tipo === 'series' ? ':' + ep[0] + ':' + ep[1] : ''); }
     function buscaLinks(t, ep, cb) {
         var id = idVideo(t, ep), c = cacheLinks[id];
@@ -159,10 +165,13 @@
     function tamanhoDe(l) { return !l.gb ? '' : l.gb < 1 ? Math.round(l.gb * 1000) + ' MB' : String(l.gb.toFixed(1)).replace('.', ',') + ' GB'; }
     function fontesDe(l) { return l.fontes === null || l.fontes === undefined ? '' : l.fontes + (l.fontes === 1 ? ' fonte' : ' fontes'); }
     function descreve(l) { return [l.res, l.pt ? 'português' : '', tamanhoDe(l), fontesDe(l), l.mudo ? 'sem som' : ''].filter(Boolean).join(', '); }
+    // O celular mostra a mesma lista: nome à esquerda, tamanho e fontes à direita.
+    function nomeLink(l) { return (l.res || 'Link') + (l.pt ? ', português' : ''); }
+    function ladoLink(l) { return [tamanhoDe(l), l.mudo ? 'sem som' : fontesDe(l)].filter(Boolean).join(', '); }
     function painelDeLinks(links, qual, escolhe) {
-        var p = new Painel('Links', links.slice(0, 9).map(function (l, k) {
-            return { nome: (l.res || 'Link') + (l.pt ? ', português' : ''), lado: [tamanhoDe(l), l.mudo ? 'sem som' : fontesDe(l)].filter(Boolean).join(', '), escolhida: function () { return k === qual; }, faz: function () { escolhe(k); } };
-        }), Math.min(qual, 8));
+        var p = new Painel('Links', links.slice(0, LINKS_NA_TELA).map(function (l, k) {
+            return { nome: nomeLink(l), sub: l.nome, lado: ladoLink(l), escolhida: function () { return k === qual; }, faz: function () { escolhe(k); } };
+        }), Math.min(qual, LINKS_NA_TELA - 1));
         p.no.classList.add('largo'); return p;
     }
 
@@ -481,7 +490,7 @@
 
     // ---- Ficha ----
     function Ficha(t) {
-        var eu = this, serie = t.tipo === 'series', zona = 0, i = 0, acoes = [], botoes = [], painel = null, links = null, linksDe = '', link = 0;
+        var eu = this, serie = t.tipo === 'series', zona = 0, i = 0, acoes = [], botoes = [], painel = null, links = null, linksDe = '', link = 0, fixo = null;
         var temporadas = [], tempI = 0, eps = [], trilhoEp = null, caixaEp = null, cancela = null, epI = 0;
         this.no = el('section', 'ficha' + (serie ? ' serie' : ''));
         var f = el('div', 'fatos'), barra = el('div', 'acoes'), caixaTemp = el('div', 'temporadas');
@@ -497,12 +506,12 @@
         function toca(doZero, ep) {
             if (!conta && t.id !== LIVRE_ID) { abre(new Conta()); return; }
             ep = serie ? ep || epAtual() : null;
-            abre(new Player(t, doZero ? 0 : (andou(t.id) || { parte: 0 }).parte, ep, links && linksDe === idVideo(t, ep) ? link : 0));
+            abre(new Player(t, doZero ? 0 : (andou(t.id) || { parte: 0 }).parte, ep, fixo && linksDe === idVideo(t, ep) ? fixo : null));
         }
         function carregaLinks() {
             var ep = serie ? epAtual() : null, id = idVideo(t, ep);
-            if (id !== linksDe) { linksDe = id; links = null; link = 0; }
-            buscaLinks(t, ep, function (l) { if (linksDe !== id) return; links = l; if (atual() === eu && !painel) foca(); });
+            if (id !== linksDe) { linksDe = id; links = null; link = 0; fixo = null; }
+            buscaLinks(t, ep, function (l) { if (linksDe !== id) return; links = l; link = fixo ? Math.max(0, posicaoLink(l, codigoLink(fixo))) : linkDeAntes(t, ep, l); if (atual() === eu && !painel) foca(); });
         }
         function situacao() { return !links ? 'Procurando links' : links.length ? descreve(links[link]) : conta ? 'Nenhum link encontrado' : 'Entre na sua conta para ver os links'; }
         // Título que veio da conta ou da busca chega sem ano, duração e nota.
@@ -567,7 +576,7 @@
 
         function abrePainel() {
             if (!links || !links.length) { if (!conta) abre(new Conta()); return; }
-            painel = painelDeLinks(links, link, function (k) { link = k; fechaPainel(); });
+            painel = painelDeLinks(links, link, function (k) { link = k; fixo = links[k]; fechaPainel(); });
             por(eu.no, painel.no); painel.abre(); diz('');
         }
         function fechaPainel() { painel.fecha(); painel = null; foca(); }
@@ -604,14 +613,15 @@
 
     // ---- Painel lateral (links, legenda) ----
     function Painel(nome, opcoes, inicio) {
-        var eu = this, i = inicio || 0, nos;
-        this.no = por(el('div', 'painel'), el('h2', '', nome));
+        var eu = this, i = inicio || 0, nos, fita = el('div', 'fita'), janela = por(el('div', 'vista'), fita);
+        this.no = por(el('div', 'painel'), el('h2', '', nome), janela);
         nos = opcoes.map(function (o, k) {
-            var n = el('div', 'opcao' + (o.separa ? ' separa' : '')); n.lado = el('em'); por(n, n.lado, document.createTextNode(o.nome));
+            var n = el('div', 'opcao' + (o.separa ? ' separa' : '')); n.lado = el('em'); por(n, n.lado, document.createTextNode(o.nome)); if (o.sub) { n.classList.add('dupla'); por(n, el('small', '', o.sub)); }
             clique(n, function () { i = k; eu.foca(); if (o.faz) o.faz(); });
-            por(eu.no, n); return n;
+            por(fita, n); return n;
         });
         this.foca = function () {
+            var f = nos[i], sobra = f ? f.offsetTop + f.offsetHeight - 868 : 0; fita.style.transform = sobra > 0 ? 'translateY(-' + sobra + 'px)' : 'none';
             nos.forEach(function (n, k) { var o = opcoes[k]; n.classList.toggle('foco', k === i); n.classList.toggle('escolhida', !!o.escolhida && o.escolhida()); n.lado.textContent = typeof o.lado === 'function' ? o.lado() : o.lado || ''; });
         };
         this.abre = function () { eu.foca(); eu.no.offsetWidth; eu.no.classList.add('aberto'); };
@@ -738,12 +748,27 @@
         this.volta = function () { clearTimeout(timer); base = null; pe.textContent = ''; escreve('Carregando'); eu.no.className = 'espera seca'; enche(0); timer = setTimeout(function () { aparece('visivel seca'); }, 600); };
         this.pronto = function () { clearTimeout(timer); if (!eu.no.classList.contains('visivel')) return; aparece('visivel fim'); enche(1); timer = setTimeout(eu.some, 260); };
         this.some = function () { clearTimeout(timer); eu.no.className = 'espera'; };
+        this.nota = function (x) { if (pe.textContent !== x) pe.textContent = x; };
         this.erro = function (x) { pe.textContent = x; aparece('visivel erro'); };
     }
-    function Player(t, parte, ep, qual) {
-        var eu = this, v = el('video'), nos = false, i = 1, painel = null, some = null, laco = null, recadoTimer = null, alvo = null, buscaTimer = null, seguidas = 0, ultima = 0;
+    // O carregamento acompanha o filme? am: {em, tem, folga} das últimas leituras; tem e precisa na mesma unidade (bytes, ou segundos de vídeo).
+    // Só chama de lento com a folga caindo: com a memória cheia a TV para de baixar de propósito.
+    function ritmoDe(am, precisa, e) {
+        if (e.tudo) return { r: 'ok', p: 100 };
+        var a = am[0], z = am[am.length - 1], s = a ? (z.em - a.em) / 1000 : 0;
+        if (s < 9 || !precisa) return { r: e.antes, p: 0 };
+        var p = Math.round((z.tem - a.tem) / s / precisa * 100), r = 'ok';
+        if (e.parado) r = p >= 90 || z.folga >= 25 || (p < 5 && e.temGente) ? 'ok' : e.antes;
+        else if (p < 90 && (e.carregando || (z.folga < 25 && z.folga < a.folga - 2))) r = 'lento';
+        else if (e.antes === 'lento' && p < 100 && z.folga < 25) r = 'lento';
+        return { r: r, p: Math.max(0, p) };
+    }
+    window.__ritmo = ritmoDe;
+    // fixo: o link que ele escolheu. Esse a TV não troca por outro; sem escolha, ela tenta os seguintes.
+    function Player(t, parte, ep, fixo) {
+        var eu = this, qual = 0, listaIda = null, v = el('video'), nos = false, i = 1, painel = null, some = null, laco = null, recadoTimer = null, alvo = null, buscaTimer = null, seguidas = 0, ultima = 0;
         var lista = null, faixa = null, idioma = le('idioma', 'pob'), tamanho = le('tamanho', 1), atraso = 0, tentativas = 0, fechado = false, comecou = false, velocidade = 1;
-        var links = [], base = null, vez = 0, vigia = null, carregando = false, parado = false, desde = 0, pos = 0, trocas = 0, erroEm = 0, salvo = 0, naTv = false, peloMac = false, numeros = null;
+        var links = [], base = null, vez = 0, vigia = null, carregando = false, parado = false, desde = 0, pos = 0, trocas = 0, erroEm = 0, salvo = 0, naTv = false, peloMac = false, numeros = null, leituras = [], ritmo = { r: '', p: 0 }, avisouLento = 0, medidor = null;
         this.classe = 'no-player abrindo';
         this.no = el('section', 'player');
         var barra = el('div', 'barra'), linha = el('div', 'linha-tempo'), cheio = el('i'), tempo = el('div', 'tempo'), resta = el('div', 'falta'), fim = el('div', 'fim'), acoes = el('div', 'acoes'), legenda = el('div', 'legenda'), aviso = el('div', 'recado'), pilula = new Pilula(t, ep), espiada = null;
@@ -765,15 +790,20 @@
             v.addEventListener('error', function () { if (!fechado && v.getAttribute('src')) quebrou(); });
             v.addEventListener('ended', function () { salva(); if (atual() === eu) volta(); });
             ['playing', 'pause', 'waiting', 'seeked', 'loadedmetadata', 'ratechange'].forEach(function (e) { v.addEventListener(e, avisa); });
-            comeca(); laco = setInterval(pinta, 200); buscaLegendas(); avisa(); ouve();
+            comeca(); laco = setInterval(pinta, 200); medidor = setInterval(mede, 4000); v.addEventListener('seeking', function () { leituras = []; }); buscaLegendas(); avisa(); ouve();
         };
         // O celular mostra isto na tela de controle. sessao separa este filme do anterior: toque velho não vale aqui.
         var sessao = Date.now().toString(36), idiomaAntes = idioma || 'pob';
         function avisa() {
-            if (!fechado) relata({ s: sessao, id: t.id, tipo: t.tipo, nome: t.nome, ep: ep ? 'T' + ep[0] + ' E' + ep[1] : '', t: Math.round(alvo === null ? v.currentTime : alvo), d: Math.round(v.duration || 0), p: v.paused && !carregando, c: carregando || !comecou, x: parado, l: !!idioma, i: idioma, is: lista && lista.map(function (l) { return l.c; }), v: velocidade });
+            if (!fechado) relata({ s: sessao, id: t.id, tipo: t.tipo, nome: t.nome, ep: ep ? 'T' + ep[0] + ' E' + ep[1] : '', t: Math.round(alvo === null ? v.currentTime : alvo), d: Math.round(v.duration || 0), p: v.paused && !carregando, c: carregando || !comecou, x: parado, l: !!idioma, i: idioma, is: lista && lista.map(function (l) { return l.c; }), v: velocidade, q: qual, r: ritmo.r, rp: ritmo.p,
+                // A lista vai uma vez só; o painel guarda.
+                ls: listaIda === links ? undefined : links.slice(0, LINKS_NA_TELA).map(function (l) { return [nomeLink(l), ladoLink(l), (l.nome || '').slice(0, 90), codigoLink(l)]; }) }, function (l) { return function () { listaIda = l; }; }(links));
         }
         this.ordem = function (o) {
-            if (o.s !== sessao || fechado || parado) return;
+            if (o.s !== sessao || fechado) return;
+            // Trocar de link vale também quando nenhum abriu: é a saída dali.
+            if (o.a === 'link') { var k = posicaoLink(links, o.v); if (k >= 0) { if (painel) fechaPainel(); trocaLink(k); } return; }
+            if (parado) return;
             if (o.a === 'toca') { if (v.paused) roda(); } else if (o.a === 'pausa') v.pause();
             else if (o.a === 'pula') vaiPara((alvo === null ? v.currentTime : alvo) + o.v);
             else if (o.a === 'vai') vaiPara(o.v); else if (o.a === 'velocidade') usaVelocidade(o.v);
@@ -784,17 +814,18 @@
             }
             mostraBarra();
         };
-        this.sai = function () { if (fechado) return; fechado = true; relata(null); salva(); pilula.some(); clearInterval(laco); clearInterval(vigia); clearTimeout(espiada); clearTimeout(some); clearTimeout(buscaTimer); clearTimeout(recadoTimer); v.pause(); v.removeAttribute('src'); v.load(); soNoMac(null); };
+        this.sai = function () { if (fechado) return; fechado = true; relata(null); salva(); pilula.some(); clearInterval(laco); clearInterval(medidor); clearInterval(vigia); clearTimeout(espiada); clearTimeout(some); clearTimeout(buscaTimer); clearTimeout(recadoTimer); v.pause(); v.removeAttribute('src'); v.load(); soNoMac(null); };
         this.esconde = function () { salva(); v.pause(); mostraBarra(); };
-        function salva() { if (v.duration && comecou) { salvo = Date.now(); t.min = t.min || Math.round(v.duration / 60); salvaAndamento(t, v.currentTime / v.duration, ep); } }
+        function salva() { if (v.duration && comecou) { salvo = Date.now(); t.min = t.min || Math.round(v.duration / 60); salvaAndamento(t, v.currentTime / v.duration, ep, links[qual] && codigoLink(links[qual])); } }
 
         // Abre o melhor link. Se ele não anda, passa para o próximo sozinho.
         function comeca() {
             parado = false; trocas = 0; pilula.zera('Procurando links');
             buscaLinks(t, ep, function (l, semRede) {
                 if (fechado) return;
-                links = l; qual = limita(qual || 0, 0, Math.max(0, l.length - 1));
-                if (l.length) carrega(); else para(semRede ? 'Sem internet' : 'Nenhum link encontrado');
+                links = l; qual = linkDeAntes(t, ep, l);
+                if (fixo) { qual = posicaoLink(l, codigoLink(fixo)); if (qual < 0) { links = [fixo].concat(l); qual = 0; } }
+                if (links.length) carrega(); else para(semRede ? 'Sem internet' : 'Nenhum link encontrado');
             });
         }
         function para(x) { parado = true; carregando = false; clearInterval(vigia); pilula.erro(x); avisa(); }
@@ -802,7 +833,7 @@
         function revela() { document.body.className = 'sem-fundo no-player'; }
         function carrega() {
             var l = links[qual], minha = ++vez;
-            comecou = false; parado = false; desde = Date.now(); clearInterval(vigia);
+            comecou = false; parado = false; desde = Date.now(); clearInterval(vigia); leituras = []; ritmo = { r: '', p: 0 }; avisa();
             pilula.zera(trocas || peloMac ? null : l.url ? 'Carregando' : 'Procurando fontes');
             if (l.url) { vai(l.url); soNoMac(null); return; }
             fonte(function (b, tv) {
@@ -819,16 +850,34 @@
             if (peloMac) doMac(); else achaMotor(function (b) { if (b) cb(b, true); else doMac(); });
         }
         function vai(u) { v.src = u; espera(true); roda(); }
+        function adiante() { for (var k = 0; k < v.buffered.length; k++) if (v.buffered.start(k) <= v.currentTime + .5 && v.buffered.end(k) >= v.currentTime) return v.buffered.end(k); return v.currentTime; }
+        // Com torrent conta os bytes que chegam; em link direto, quantos segundos de vídeo entram.
+        function mede() {
+            if (fechado || parado || !links[qual] || !v.getAttribute('src')) return;
+            var l = links[qual], minha = vez;
+            if (!l.hash || !l.gb || !base) { anota(adiante(), velocidade); return; }
+            if (!carregando) pedeJson(base + '/' + l.hash + '/stats.json', function (erro, j) { if (!fechado && minha === vez && !erro && j) { numeros = j; contaBytes(j, l); } }, 3500);
+        }
+        function contaBytes(j, l) { var d = v.duration || t.min * 60; if (l.gb && d) anota(j.baixado || j.downloaded || 0, l.gb * 1e9 / d * velocidade); }
+        function anota(tem, precisa) {
+            var era = ritmo; leituras.push({ em: Date.now(), tem: tem, folga: adiante() - v.currentTime });
+            while (leituras.length > 2 && Date.now() - leituras[0].em > 22000) leituras.shift();
+            ritmo = ritmoDe(leituras, precisa, { antes: era.r, carregando: carregando, parado: v.paused && !carregando, temGente: !!(numeros && numeros.livres), tudo: v.duration && adiante() >= v.duration - 1 });
+            if (carregando && !links[qual].hash) pilula.nota(ritmo.r === 'lento' ? 'Mais lento que o filme' : '');
+            if (ritmo.r === 'lento' && era.r !== 'lento' && comecou && Date.now() - avisouLento > 180000) { avisouLento = Date.now(); recado('Carregamento lento, pode travar. Pause um pouco ou troque o link'); }
+            if (ritmo.r === 'ok' && era.r === 'lento' && v.paused && comecou) recado('Pode tocar');
+            if (ritmo.r !== era.r || Math.abs(ritmo.p - era.p) >= 20 && ritmo.r === 'lento') avisa();
+        }
         function espera(sim) { if (sim === carregando) return; carregando = sim; if (parado) return; if (!sim) pilula.pronto(); else if (comecou) pilula.volta(); }
         function acompanha(l, minha) {
             if (!carregando) return;
             pedeJson(base + '/' + l.hash + '/stats.json', function (erro, j) {
                 if (fechado || minha !== vez || !carregando || parado) return;
                 var mb = j ? (j.downloadSpeed || 0) / 1e6 : 0, passou = Date.now() - desde;
-                if (j) numeros = j;
-                if (j) pilula.anda(j.baixado || j.downloaded || 0, l.gb && t.min ? l.gb * 1000 / t.min / 60 * 8 : 12, (j.peers || 0) + (j.peers === 1 ? ' fonte, ' : ' fontes, ') + umaCasa(mb) + ' MB/s');
+                if (j) { numeros = j; contaBytes(j, l); }
+                if (j) pilula.anda(j.baixado || j.downloaded || 0, l.gb && t.min ? l.gb * 1000 / t.min / 60 * 8 : 12, (j.peers || 0) + (j.peers === 1 ? ' fonte, ' : ' fontes, ') + umaCasa(mb) + ' MB/s' + (ritmo.r === 'lento' ? ', mais lento que o filme' : ritmo.r ? ', rápido o bastante' : ''));
                 if (erro && passou > 20000 && !naTv) macVisto = 0;
-                if (!comecou && passou > (mb > 0.1 ? naTv ? 60000 : 120000 : naTv ? 30000 : 40000)) proximo();
+                if (!comecou && passou > (fixo ? 2 : 1) * (mb > 0.1 ? naTv ? 60000 : 120000 : naTv ? 30000 : 40000)) proximo();
             }, 5000);
         }
         function proximo() {
@@ -843,6 +892,7 @@
         }
         function outro() {
             peloMac = false; naTv = false;
+            if (fixo) { v.removeAttribute('src'); v.load(); soNoMac(null); para('Este link não abriu. OK tenta de novo'); return; }
             if (++trocas > 4 || qual + 1 >= links.length || links[qual + 1].mudo) { v.removeAttribute('src'); v.load(); soNoMac(null); para('Nenhum link abriu. OK tenta de novo'); return; }
             qual++; pilula.zera('Tentando outro link'); carrega();
         }
@@ -885,7 +935,7 @@
             if (comecou && !v.paused && Date.now() - salvo > 30000) salva();
             if (barra.classList.contains('visivel') && d) {
                 cheio.style.transform = 'scaleX(' + s / d + ')'; tempo.textContent = relogio(s * 1000);
-                resta.textContent = 'Faltam ' + relogio((d - s) * 1000); fim.textContent = 'Termina às ' + hora(new Date(Date.now() + (d - s) * 1000 / velocidade));
+                resta.textContent = 'Faltam ' + relogio((d - s) * 1000); fim.textContent = (ritmo.r === 'lento' ? 'Carregamento lento. ' : '') + 'Termina às ' + hora(new Date(Date.now() + (d - s) * 1000 / velocidade));
                 if (v.paused !== pausado) { pausado = v.paused; bPausa.textContent = ''; por(bPausa, icone(pausado ? 'toca' : 'pausa')); bPausa.setAttribute('aria-label', pausado ? 'Tocar' : 'Pausar'); }
                 var nome = nos && !painel ? botoes[i].getAttribute('aria-label') : ''; if (rotulo.textContent !== nome) rotulo.textContent = nome;
             }
@@ -921,9 +971,11 @@
             var k = 0; o.forEach(function (x, n) { if (x.escolhida && x.escolhida()) k = n; });
             painel = new Painel('Legenda', o, k); painel.legenda = true; por(eu.no, painel.no); painel.abre(); eu.no.classList.add('com-painel'); foca();
         }
+        // Troca sem perder o ponto do filme. O mesmo link só recomeça se estava parado.
+        function trocaLink(k) { if (k === qual && !parado) return; if (v.duration && pos) parte = pos / v.duration; qual = k; fixo = links[k]; trocas = 0; peloMac = false; carrega(); }
         function abreLinks() {
             if (!links.length) return;
-            painel = painelDeLinks(links, qual, function (k) { fechaPainel(); if (k === qual) return; if (v.duration && pos) parte = pos / v.duration; qual = k; trocas = 0; peloMac = false; carrega(); });
+            painel = painelDeLinks(links, qual, function (k) { fechaPainel(); trocaLink(k); });
             por(eu.no, painel.no); painel.abre(); eu.no.classList.add('com-painel'); foca();
         }
         function fechaPainel() { eu.no.classList.remove('com-painel'); painel.fecha(); painel = null; mostraBarra(); }
@@ -935,7 +987,7 @@
         };
         this.tecla = function (k) {
             if (painel) { painel.tecla(k); return; }
-            if (parado && k === OK && !nos) { qual = 0; cacheLinks[idVideo(t, ep)] = null; comeca(); return; }
+            if (parado && k === OK && !nos) { cacheLinks[idVideo(t, ep)] = null; comeca(); return; }
             if (k === BAIXO || (k === CIMA && !nos)) { if (!nos) i = 1; nos = true; }
             else if (k === CIMA) nos = false;
             else if (k === OK) { if (nos) faz[i](); else pausa(); }
@@ -988,10 +1040,10 @@
         });
     }
     // Conta ao celular o que está na tela. Junta notícias seguidas: no máximo uma a cada 1,2 s.
-    function relata(x) {
+    function relata(x, chegou) {
         if (!chaveTv) return;
         noAr = x; clearTimeout(telaTimer);
-        telaTimer = setTimeout(function () { telaIda = Date.now(); if (chaveTv) falaPainel('tela', { chave: chaveTv, tocando: noAr }, function () {}); }, Math.max(200, 1200 - (Date.now() - telaIda)));
+        telaTimer = setTimeout(function () { telaIda = Date.now(); if (chaveTv) falaPainel('tela', { chave: chaveTv, tocando: noAr }, function (status) { if (status === 200 && chegou) chegou(); }); }, Math.max(200, 1200 - (Date.now() - telaIda)));
     }
     function abrePedido(p) {
         if (!/^tt\d+$/.test(p.id)) return;

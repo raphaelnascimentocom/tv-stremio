@@ -141,6 +141,12 @@ h1, h2, .nome { font-weight: 700; letter-spacing: -0.04em; line-height: 1; }
 .painel.aberto, .painel.largo.aberto { transform: none; }
 .painel h2 { font-size: 60px; margin: 0 0 32px 28px; }
 .opcao { height: 84px; padding: 0 28px; border-radius: 42px; font-size: 32px; line-height: 84px; white-space: nowrap; overflow: hidden; font-variant-numeric: tabular-nums; }
+/* Lista maior que a tela anda junto com o foco. */
+.painel .vista { height: 868px; overflow: hidden; }
+.painel .fita { position: relative; transition: transform 160ms var(--sai); }
+.opcao.dupla { height: 112px; line-height: 64px; padding-top: 4px; border-radius: 36px; }
+.opcao small { display: block; font-size: 24px; font-weight: 400; line-height: 28px; color: var(--apagado); overflow: hidden; text-overflow: ellipsis; }
+.opcao.foco small { color: var(--preto); }
 .opcao em { float: right; font-style: normal; color: var(--apagado); }
 .opcao.escolhida { color: var(--legenda); font-weight: 700; }
 .opcao.foco { background: var(--degrade); color: var(--preto); }
