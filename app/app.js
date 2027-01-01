@@ -176,8 +176,10 @@
     }
 
     // ---- Motor: programa de fundo do app instalado, junta o torrent na memória desta TV ----
-    var MOTOR = 'http://127.0.0.1:11471', INSTALADO = location.protocol === 'file:' && !!(window.tizen && window.tizen.application && window.tizen.ApplicationControl), motorFila = null, motorFora = 0;
-    function espiaMotor(cb) { pedeJson(MOTOR + '/stats.json', function (e, j) { cb(!e && j && j.motor ? j : null); }, 1500); }
+    var MOTOR = 'http://127.0.0.1:11471', INSTALADO = location.protocol === 'file:' && !!(window.tizen && window.tizen.application && window.tizen.ApplicationControl), motorFila = null, motorFora = 0, motorVersao = 0, noMotor = null;
+    function espiaMotor(cb) { pedeJson(MOTOR + '/stats.json', function (e, j) { if (!e && j && j.motor) motorVersao = j.versao; cb(!e && j && j.motor ? j : null); }, 1500); }
+    // Um filme por vez no motor. Antes da versão 3 não existe /remove, e o pedido abriria o filme de novo.
+    function soNoMotor(hash) { var h = noMotor; noMotor = hash; if (h && h !== hash && motorVersao > 2) pede(MOTOR + '/' + h + '/remove', function () {}, 4000); }
     function achaMotor(cb) {
         if (!INSTALADO || motorFora && Date.now() - motorFora < 600000) { cb(null); return; }
         if (motorFila) { motorFila.push(cb); return; }
@@ -775,7 +777,7 @@
     function Player(t, parte, ep, fixo) {
         var eu = this, qual = 0, listaIda = null, v = el('video'), nos = false, i = 1, painel = null, some = null, laco = null, recadoTimer = null, alvo = null, buscaTimer = null, seguidas = 0, ultima = 0;
         var lista = null, faixa = null, idioma = le('idioma', 'pob'), tamanho = le('tamanho', 1), atraso = 0, tentativas = 0, fechado = false, comecou = false, velocidade = 1;
-        var links = [], base = null, vez = 0, vigia = null, carregando = false, parado = false, desde = 0, pos = 0, trocas = 0, erroEm = 0, salvo = 0, naTv = false, peloMac = false, numeros = null, leituras = [], ritmo = { r: '', p: 0 }, avisouLento = 0, medidor = null, semRede = false, travouEm = 0, redeTimer = null;
+        var links = [], base = null, vez = 0, vigia = null, carregando = false, parado = false, desde = 0, pos = 0, trocas = 0, erroEm = 0, salvo = 0, naTv = false, peloMac = false, numeros = null, leituras = [], ritmo = { r: '', p: 0 }, avisouLento = 0, medidor = null, semRede = false, travouEm = 0, redeTimer = null, dormindo = false;
         this.classe = 'no-player abrindo';
         this.no = el('section', 'player');
         var barra = el('div', 'barra'), linha = el('div', 'linha-tempo'), cheio = el('i'), tempo = el('div', 'tempo'), resta = el('div', 'falta'), fim = el('div', 'fim'), acoes = el('div', 'acoes'), legenda = el('div', 'legenda'), aviso = el('div', 'recado'), pilula = new Pilula(t, ep), espiada = null;
@@ -802,12 +804,12 @@
         // O celular mostra isto na tela de controle. sessao separa este filme do anterior: toque velho não vale aqui.
         var sessao = Date.now().toString(36), idiomaAntes = idioma || 'pob';
         function avisa() {
-            if (!fechado) relata({ s: sessao, id: t.id, tipo: t.tipo, nome: t.nome, ep: ep ? 'T' + ep[0] + ' E' + ep[1] : '', t: Math.round(alvo === null ? v.currentTime : alvo), d: Math.round(v.duration || 0), p: v.paused && !carregando, c: carregando || !comecou, x: parado && !semRede, l: !!idioma, i: idioma, is: lista && lista.map(function (l) { return l.c; }), v: velocidade, q: qual, r: ritmo.r, rp: ritmo.p,
+            if (!fechado && !dormindo) relata({ s: sessao, id: t.id, tipo: t.tipo, nome: t.nome, ep: ep ? 'T' + ep[0] + ' E' + ep[1] : '', t: Math.round(alvo === null ? v.currentTime : alvo), d: Math.round(v.duration || 0), p: v.paused && !carregando, c: carregando || !comecou, x: parado && !semRede, l: !!idioma, i: idioma, is: lista && lista.map(function (l) { return l.c; }), v: velocidade, q: qual, r: ritmo.r, rp: ritmo.p,
                 // A lista vai uma vez só; o painel guarda.
                 ls: listaIda === links ? undefined : links.slice(0, LINKS_NA_TELA).map(function (l) { return [nomeLink(l), ladoLink(l), (l.nome || '').slice(0, 90), codigoLink(l)]; }) }, function (l) { return function () { listaIda = l; }; }(links));
         }
         this.ordem = function (o) {
-            if (o.s !== sessao || fechado) return;
+            if (o.s !== sessao || fechado || dormindo) return;
             // Trocar de link vale também quando nenhum abriu: é a saída dali.
             if (o.a === 'link') { var k = posicaoLink(links, o.v); if (k >= 0) { if (painel) fechaPainel(); trocaLink(k); } return; }
             if (parado) return;
@@ -821,8 +823,17 @@
             }
             mostraBarra();
         };
-        this.sai = function () { if (fechado) return; fechado = true; relata(null); salva(); pilula.some(); clearInterval(laco); clearInterval(medidor); clearInterval(vigia); clearTimeout(redeTimer); clearTimeout(espiada); clearTimeout(some); clearTimeout(buscaTimer); clearTimeout(recadoTimer); v.pause(); v.removeAttribute('src'); v.load(); soNoMac(null); };
-        this.esconde = function () { salva(); v.pause(); mostraBarra(); };
+        this.sai = function () { if (fechado) return; fechado = true; relata(null); salva(); pilula.some(); clearInterval(laco); clearInterval(medidor); clearInterval(vigia); clearTimeout(redeTimer); clearTimeout(espiada); clearTimeout(some); clearTimeout(buscaTimer); clearTimeout(recadoTimer); v.pause(); v.removeAttribute('src'); v.load(); solta(); };
+        function solta() { soNoMac(null); soNoMotor(null); }
+        // Ele foi para outro app. O filme aberto no fundo prendia o vídeo, a memória e a rede, e a TV inteira ficava lenta. Solta tudo e refaz na volta.
+        this.esconde = function () {
+            if (dormindo) return;
+            salva(); v.pause(); if (parado && !semRede) return;
+            if (v.duration && comecou) parte = v.currentTime / v.duration;
+            dormindo = true; vez++; soltaRede(); clearInterval(vigia); clearTimeout(espiada); clearTimeout(buscaTimer); alvo = null; carregando = false; comecou = false;
+            v.removeAttribute('src'); v.load(); solta(); relata(null);
+        };
+        this.acorda = function () { if (!dormindo || fechado) return; dormindo = false; if (links.length) carrega(); else comeca(); mostraBarra(); };
         function salva() { if (v.duration && comecou) { salvo = Date.now(); t.min = t.min || Math.round(v.duration / 60); salvaAndamento(t, v.currentTime / v.duration, ep, links[qual] && codigoLink(links[qual])); } }
 
         // Abre o melhor link. Se ele não anda, passa para o próximo sozinho.
@@ -846,7 +857,7 @@
                 // O filme começou durante a medida: fica com ele.
                 if (comecou && !tocava) { travouEm = 0; clearInterval(vigia); if (links[qual].hash) vigia = setInterval(function () { acompanha(links[qual], minha); }, 2000); return; }
                 if (boa) { travouEm = 0; segue(); return; }
-                v.removeAttribute('src'); v.load(); soNoMac(null); comecou = false; travouEm = travouEm || Date.now();
+                v.removeAttribute('src'); v.load(); solta(); comecou = false; travouEm = travouEm || Date.now();
                 // Depois de 20 minutos ninguém mais espera o filme começar sozinho.
                 semRede = Date.now() - travouEm < 1200000;
                 para(semRede ? 'Internet travada. O filme volta quando ela voltar' : 'Internet travada. OK tenta de novo');
@@ -860,11 +871,11 @@
             var l = links[qual], minha = ++vez;
             soltaRede(); comecou = false; parado = false; desde = Date.now(); clearInterval(vigia); leituras = []; ritmo = { r: '', p: 0 }; avisa();
             pilula.zera(trocas || peloMac ? null : l.url ? 'Carregando' : 'Procurando fontes');
-            if (l.url) { vai(l.url); soNoMac(null); return; }
+            if (l.url) { vai(l.url); solta(); return; }
             fonte(function (b, tv) {
                 if (fechado || minha !== vez) return;
                 if (!b) { para(INSTALADO ? 'A TV não abriu o filme e o Mac não respondeu' : 'O Mac não respondeu. Veja se ele está ligado'); return; }
-                base = b; naTv = tv; numeros = null; vai(endereco(l, b)); soNoMac(tv ? null : l.hash);
+                base = b; naTv = tv; numeros = null; vai(endereco(l, b)); soNoMac(tv ? null : l.hash); soNoMotor(tv ? l.hash : null);
                 clearTimeout(espiada); espiada = setTimeout(function () { if (!fechado && minha === vez) acompanha(l, minha); }, 600);
                 vigia = setInterval(function () { acompanha(l, minha); }, 2000);
             });
@@ -918,8 +929,8 @@
         }
         function outro() {
             peloMac = false; naTv = false;
-            if (fixo) { v.removeAttribute('src'); v.load(); soNoMac(null); para('Este link não abriu. OK tenta de novo'); return; }
-            if (++trocas > 4 || qual + 1 >= links.length || links[qual + 1].mudo) { v.removeAttribute('src'); v.load(); soNoMac(null); para('Nenhum link abriu. OK tenta de novo'); return; }
+            if (fixo) { v.removeAttribute('src'); v.load(); solta(); para('Este link não abriu. OK tenta de novo'); return; }
+            if (++trocas > 4 || qual + 1 >= links.length || links[qual + 1].mudo) { v.removeAttribute('src'); v.load(); solta(); para('Nenhum link abriu. OK tenta de novo'); return; }
             qual++; pilula.zera('Tentando outro link'); carrega();
         }
         function quebrou() {
@@ -1220,7 +1231,7 @@
     });
     // App instalado: o TizenBrew não está ali para registrar as teclas de mídia nem para segurar o app aberto.
     if (window.tizen && window.tizen.tvinputdevice) ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaRewind', 'MediaFastForward'].forEach(function (n) { try { window.tizen.tvinputdevice.registerKey(n); } catch (e) {} });
-    document.addEventListener('visibilitychange', function () { var t = atual(); if (document.hidden && t && t.esconde) t.esconde(); });
+    document.addEventListener('visibilitychange', function () { var t = atual(); if (!t) return; if (document.hidden) { if (t.esconde) t.esconde(); } else if (t.acorda) t.acorda(); });
     window.addEventListener('beforeunload', function () { var t = atual(); if (t && t.sai) t.sai(); });
 
     monta();
