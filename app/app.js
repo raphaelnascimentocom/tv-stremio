@@ -764,11 +764,18 @@
         return { r: r, p: Math.max(0, p) };
     }
     window.__ritmo = ritmoDe;
+    // A internet está passando? Ping e conexão enganam: com a rede travada eles passam e nada baixa. Por isso mede 250 KB em 7 s.
+    function olhaRede(cb) {
+        pede('https://speed.cloudflare.com/__down?bytes=250000&t=' + Date.now(), function (e) {
+            if (!e) cb(true); else if (e === 'demora') cb(false);
+            else pede('https://raw.githubusercontent.com/raphaelnascimentocom/tv-stremio/app/package.json?t=' + Date.now(), function (x) { cb(!x); }, 7000);
+        }, 7000);
+    }
     // fixo: o link que ele escolheu. Esse a TV não troca por outro; sem escolha, ela tenta os seguintes.
     function Player(t, parte, ep, fixo) {
         var eu = this, qual = 0, listaIda = null, v = el('video'), nos = false, i = 1, painel = null, some = null, laco = null, recadoTimer = null, alvo = null, buscaTimer = null, seguidas = 0, ultima = 0;
         var lista = null, faixa = null, idioma = le('idioma', 'pob'), tamanho = le('tamanho', 1), atraso = 0, tentativas = 0, fechado = false, comecou = false, velocidade = 1;
-        var links = [], base = null, vez = 0, vigia = null, carregando = false, parado = false, desde = 0, pos = 0, trocas = 0, erroEm = 0, salvo = 0, naTv = false, peloMac = false, numeros = null, leituras = [], ritmo = { r: '', p: 0 }, avisouLento = 0, medidor = null;
+        var links = [], base = null, vez = 0, vigia = null, carregando = false, parado = false, desde = 0, pos = 0, trocas = 0, erroEm = 0, salvo = 0, naTv = false, peloMac = false, numeros = null, leituras = [], ritmo = { r: '', p: 0 }, avisouLento = 0, medidor = null, semRede = false, travouEm = 0, redeTimer = null;
         this.classe = 'no-player abrindo';
         this.no = el('section', 'player');
         var barra = el('div', 'barra'), linha = el('div', 'linha-tempo'), cheio = el('i'), tempo = el('div', 'tempo'), resta = el('div', 'falta'), fim = el('div', 'fim'), acoes = el('div', 'acoes'), legenda = el('div', 'legenda'), aviso = el('div', 'recado'), pilula = new Pilula(t, ep), espiada = null;
@@ -795,7 +802,7 @@
         // O celular mostra isto na tela de controle. sessao separa este filme do anterior: toque velho não vale aqui.
         var sessao = Date.now().toString(36), idiomaAntes = idioma || 'pob';
         function avisa() {
-            if (!fechado) relata({ s: sessao, id: t.id, tipo: t.tipo, nome: t.nome, ep: ep ? 'T' + ep[0] + ' E' + ep[1] : '', t: Math.round(alvo === null ? v.currentTime : alvo), d: Math.round(v.duration || 0), p: v.paused && !carregando, c: carregando || !comecou, x: parado, l: !!idioma, i: idioma, is: lista && lista.map(function (l) { return l.c; }), v: velocidade, q: qual, r: ritmo.r, rp: ritmo.p,
+            if (!fechado) relata({ s: sessao, id: t.id, tipo: t.tipo, nome: t.nome, ep: ep ? 'T' + ep[0] + ' E' + ep[1] : '', t: Math.round(alvo === null ? v.currentTime : alvo), d: Math.round(v.duration || 0), p: v.paused && !carregando, c: carregando || !comecou, x: parado && !semRede, l: !!idioma, i: idioma, is: lista && lista.map(function (l) { return l.c; }), v: velocidade, q: qual, r: ritmo.r, rp: ritmo.p,
                 // A lista vai uma vez só; o painel guarda.
                 ls: listaIda === links ? undefined : links.slice(0, LINKS_NA_TELA).map(function (l) { return [nomeLink(l), ladoLink(l), (l.nome || '').slice(0, 90), codigoLink(l)]; }) }, function (l) { return function () { listaIda = l; }; }(links));
         }
@@ -814,26 +821,44 @@
             }
             mostraBarra();
         };
-        this.sai = function () { if (fechado) return; fechado = true; relata(null); salva(); pilula.some(); clearInterval(laco); clearInterval(medidor); clearInterval(vigia); clearTimeout(espiada); clearTimeout(some); clearTimeout(buscaTimer); clearTimeout(recadoTimer); v.pause(); v.removeAttribute('src'); v.load(); soNoMac(null); };
+        this.sai = function () { if (fechado) return; fechado = true; relata(null); salva(); pilula.some(); clearInterval(laco); clearInterval(medidor); clearInterval(vigia); clearTimeout(redeTimer); clearTimeout(espiada); clearTimeout(some); clearTimeout(buscaTimer); clearTimeout(recadoTimer); v.pause(); v.removeAttribute('src'); v.load(); soNoMac(null); };
         this.esconde = function () { salva(); v.pause(); mostraBarra(); };
         function salva() { if (v.duration && comecou) { salvo = Date.now(); t.min = t.min || Math.round(v.duration / 60); salvaAndamento(t, v.currentTime / v.duration, ep, links[qual] && codigoLink(links[qual])); } }
 
         // Abre o melhor link. Se ele não anda, passa para o próximo sozinho.
         function comeca() {
-            parado = false; trocas = 0; pilula.zera('Procurando links');
-            buscaLinks(t, ep, function (l, semRede) {
-                if (fechado) return;
+            var minha = ++vez; soltaRede(); parado = false; trocas = 0; pilula.zera('Procurando links'); avisa();
+            buscaLinks(t, ep, function (l, erro) {
+                if (fechado || minha !== vez) return;
                 links = l; qual = linkDeAntes(t, ep, l);
                 if (fixo) { qual = posicaoLink(l, codigoLink(fixo)); if (qual < 0) { links = [fixo].concat(l); qual = 0; } }
-                if (links.length) carrega(); else para(semRede ? 'Sem internet' : 'Nenhum link encontrado');
+                if (links.length) carrega(); else if (!erro) para('Nenhum link encontrado');
+                else confereRede(comeca, function () { para('A busca de links não respondeu. OK tenta de novo'); });
             });
         }
         function para(x) { parado = true; carregando = false; clearInterval(vigia); pilula.erro(x); avisa(); }
+        function soltaRede() { clearTimeout(redeTimer); semRede = false; }
+        // Com a internet travada todo link falha: espera ela voltar e refaz, em vez de culpar o link.
+        function confereRede(refaz, segue) {
+            var minha = ++vez, tocava = comecou;
+            olhaRede(function (boa) {
+                if (fechado || minha !== vez) return;
+                // O filme começou durante a medida: fica com ele.
+                if (comecou && !tocava) { travouEm = 0; clearInterval(vigia); if (links[qual].hash) vigia = setInterval(function () { acompanha(links[qual], minha); }, 2000); return; }
+                if (boa) { travouEm = 0; segue(); return; }
+                v.removeAttribute('src'); v.load(); soNoMac(null); comecou = false; travouEm = travouEm || Date.now();
+                // Depois de 20 minutos ninguém mais espera o filme começar sozinho.
+                semRede = Date.now() - travouEm < 1200000;
+                para(semRede ? 'Internet travada. O filme volta quando ela voltar' : 'Internet travada. OK tenta de novo');
+                if (!semRede) { travouEm = 0; return; }
+                (function espia() { redeTimer = setTimeout(function () { if (document.hidden) espia(); else confereRede(refaz, refaz); }, 12000); })();
+            });
+        }
         // A cena do filme fica na tela até o primeiro quadro.
         function revela() { document.body.className = 'sem-fundo no-player'; }
         function carrega() {
             var l = links[qual], minha = ++vez;
-            comecou = false; parado = false; desde = Date.now(); clearInterval(vigia); leituras = []; ritmo = { r: '', p: 0 }; avisa();
+            soltaRede(); comecou = false; parado = false; desde = Date.now(); clearInterval(vigia); leituras = []; ritmo = { r: '', p: 0 }; avisa();
             pilula.zera(trocas || peloMac ? null : l.url ? 'Carregando' : 'Procurando fontes');
             if (l.url) { vai(l.url); soNoMac(null); return; }
             fonte(function (b, tv) {
@@ -880,8 +905,9 @@
                 if (!comecou && passou > (fixo ? 2 : 1) * (mb > 0.1 ? naTv ? 60000 : 120000 : naTv ? 30000 : 40000)) proximo();
             }, 5000);
         }
-        function proximo() {
-            var minha = ++vez; clearInterval(vigia);
+        function proximo() { clearInterval(vigia); confereRede(carrega, seguinte); }
+        function seguinte() {
+            var minha = ++vez;
             // Ninguém enviando para a TV também não envia para o Mac: aí é o link que não presta.
             if (!naTv || peloMac || !numeros || !numeros.livres) { outro(); return; }
             testa(mac, 3000, function (ok) {
