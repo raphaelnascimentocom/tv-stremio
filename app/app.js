@@ -168,9 +168,17 @@
     // O celular mostra a mesma lista: nome à esquerda, tamanho e fontes à direita.
     function nomeLink(l) { return (l.res || 'Link') + (l.pt ? ', português' : ''); }
     function ladoLink(l) { return [tamanhoDe(l), l.mudo ? 'sem som' : fontesDe(l)].filter(Boolean).join(', '); }
+    // A lista do Stremio não traz duração. Ela é lida do próprio arquivo quando ele abre, e fica guardada para as próximas vezes.
+    var duracoes = le('duracoes', []);
+    function duracaoDe(l) { var c = codigoLink(l); for (var k = 0; k < duracoes.length; k++) if (duracoes[k][0] === c) return duracoes[k][1]; return 0; }
+    function guardaDuracao(l, s) {
+        var c = codigoLink(l); if (!(s > 0 && isFinite(s)) || duracaoDe(l) === Math.round(s)) return false;
+        duracoes = [[c, Math.round(s)]].concat(duracoes.filter(function (x) { return x[0] !== c; })).slice(0, 300); guarda('duracoes', duracoes); return true;
+    }
+    function textoDuracao(s) { return s ? 'Duração ' + relogio(s * 1000) : 'Duração ao abrir'; }
     function painelDeLinks(links, qual, escolhe) {
         var p = new Painel('Links', links.slice(0, LINKS_NA_TELA).map(function (l, k) {
-            return { nome: nomeLink(l), sub: l.nome, lado: ladoLink(l), escolhida: function () { return k === qual; }, faz: function () { escolhe(k); } };
+            return { nome: nomeLink(l), sub: textoDuracao(duracaoDe(l)), lado: ladoLink(l), escolhida: function () { return k === qual; }, faz: function () { escolhe(k); } };
         }), Math.min(qual, LINKS_NA_TELA - 1));
         p.no.classList.add('largo'); return p;
     }
@@ -792,7 +800,7 @@
 
         this.entra = function () {
             diz(''); fundo(t.id, true); legenda.style.fontSize = TAMANHOS[tamanho][1] + 'px';
-            v.addEventListener('loadedmetadata', function () { if (parte) v.currentTime = parte * v.duration; });
+            v.addEventListener('loadedmetadata', function () { if (parte) v.currentTime = parte * v.duration; if (links[qual] && guardaDuracao(links[qual], v.duration)) links = links.slice(); }); // lista nova: vai de novo ao celular
             v.addEventListener('playing', function () { var novo = !comecou; comecou = true; espera(false); revela(); if (novo && links[qual] && links[qual].mudo) recado('Este link fica sem som nesta TV'); });
             v.addEventListener('waiting', function () { if (!fechado && v.getAttribute('src')) espera(true); });
             v.addEventListener('canplay', function () { if (comecou) espera(false); });
@@ -806,7 +814,7 @@
         function avisa() {
             if (!fechado && !dormindo) relata({ s: sessao, id: t.id, tipo: t.tipo, nome: t.nome, ep: ep ? 'T' + ep[0] + ' E' + ep[1] : '', t: Math.round(alvo === null ? v.currentTime : alvo), d: Math.round(v.duration || 0), p: v.paused && !carregando, c: carregando || !comecou, x: parado && !semRede, l: !!idioma, i: idioma, is: lista && lista.map(function (l) { return l.c; }), v: velocidade, q: qual, r: ritmo.r, rp: ritmo.p,
                 // A lista vai uma vez só; o painel guarda.
-                ls: listaIda === links ? undefined : links.slice(0, LINKS_NA_TELA).map(function (l) { return [nomeLink(l), ladoLink(l), (l.nome || '').slice(0, 90), codigoLink(l)]; }) }, function (l) { return function () { listaIda = l; }; }(links));
+                ls: listaIda === links ? undefined : links.slice(0, LINKS_NA_TELA).map(function (l) { return [nomeLink(l), ladoLink(l), String(duracaoDe(l) || ''), codigoLink(l)]; }) }, function (l) { return function () { listaIda = l; }; }(links));
         }
         this.ordem = function (o) {
             if (o.s !== sessao || fechado || dormindo) return;
