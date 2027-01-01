@@ -1,7 +1,7 @@
 // Motor de torrent para o Node da TV (v4, por isso só ES5 e `new Buffer`): junta os pedaços na memória,
 // confere cada um e entrega o vídeo por http em 127.0.0.1, no mesmo formato do servidor do Stremio no Mac.
 //   /<hash>/<arquivo>?tr=<tracker>&f=<nome>   vídeo, com Range      /<hash>/stats.json   /stats.json
-ligaMotor.versao = 2;
+ligaMotor.versao = 3;
 function ligaMotor(op) {
     'use strict';
     var net = require('net'), dgram = require('dgram'), http = require('http'), https = require('https'), crypto = require('crypto'), url = require('url'), os = require('os'), dns = require('dns');
@@ -164,15 +164,20 @@ function ligaMotor(op) {
         }
     }
 
+    // Teto de conexões novas: 160 de saída, para achar gente logo, e mais 6 por segundo, somando todos os links. Sem ele, um link sem ninguém abria 25 por segundo
+    // e a internet da casa inteira parava de aceitar conexão.
+    var fichas = 160, fichasEm = agora();
+    function podeAbrir() { var a = agora(); fichas = Math.min(160, fichas + (a - fichasEm) / 167); fichasEm = a; if (fichas < 1) return false; fichas--; return true; }
+
     // ---- Um torrent ----
     function Torrent(hash, trackers) {
-        var t = this, vistos = {}, fila = [], esperaInfo = [], metas = {}, contas = [], nasceu = agora(), ultimoAnuncio = 0;
-        t.hash = hash; t.hashB = new Buffer(hash, 'hex'); t.gente = []; t.leitores = []; t.info = null; t.total = 0; t.prontos = {}; t.fazendo = {}; t.guardados = []; t.lista = []; t.uso = 0; t.media = 0; t.baixado = 0; t.ruins = 0; t.novas = []; t.usado = agora();
+        var t = this, vistos = {}, fila = [], esperaInfo = [], metas = {}, contas = [], nasceu = agora(), ultimoAnuncio = 0, buscas = 0;
+        t.hash = hash; t.hashB = new Buffer(hash, 'hex'); t.gente = []; t.leitores = []; t.info = null; t.total = 0; t.prontos = {}; t.fazendo = {}; t.guardados = []; t.lista = []; t.uso = 0; t.media = 0; t.baixado = 0; t.ruins = 0; t.pedindo = 0; t.novas = []; t.usado = agora();
         t.novos = function (l) { l.forEach(function (e) { var k = e[0] + ':' + e[1]; if (vistos[k] || /^(0|127)\./.test(e[0]) && !op.local) return; vistos[k] = 1; fila.splice(Math.floor(Math.random() * (fila.length + 1)), 0, [e[0], e[1], 0]); }); t.conecta(); };
         t.conecta = function () {
-            if (t.morto || !t.leitores.length && t.info) return;
+            if (t.morto || !t.leitores.length && !t.pedindo) return;
             var abrindo = 0, vivos = 0; t.gente.forEach(function (g) { if (g.vivo) vivos++; else abrindo++; });
-            while (fila.length && vivos < MAX_GENTE && abrindo < (vivos < 5 ? 64 : 30)) { var e = fila.shift(), g = new Pessoa(t, e[0], e[1], vivos < 5 ? 2500 : 4000); g.de = e; t.gente.push(g); abrindo++; }
+            while (fila.length && vivos < MAX_GENTE && abrindo < (vivos < 5 ? 40 : 16) && podeAbrir()) { var e = fila.shift(), g = new Pessoa(t, e[0], e[1], vivos < 5 ? 2500 : 4000); g.de = e; t.gente.push(g); abrindo++; }
         };
         t.chegou = function () { if (!t.primeira) t.primeira = agora() - nasceu; };
         t.saiu = function (g) { var i = t.gente.indexOf(g); if (i >= 0) t.gente.splice(i, 1); t.devolve(g); if (g.de && g.de[2] < 2 && (g.vivo || !g.de[2])) { g.de[2]++; setTimeout(function () { if (!t.morto) { fila.push(g.de); t.conecta(); } }, g.vivo ? 15000 : 45000); } if (!t.morto) setTimeout(t.conecta, 50); };
@@ -273,7 +278,7 @@ function ligaMotor(op) {
         t.quer = function (g) { var n = t.gente.filter(function (o) { return o.livre; }).length; if (!g.livre && n < 4) { g.livre = true; g.diz(1); } };
         t.envia = function (g, i, ini, n) { var p = t.prontos[i]; if (!g.livre) return; if (!p || n > BLOCO * 2 || ini + n > p.b.length) { g.livre = false; g.diz(0); return; } if (t.enviou > MB / 2 || g.s.bufferSize > 4 * BLOCO) return; t.enviou += n; g.diz(7, Buffer.concat([u32(i), u32(ini), p.b.slice(ini, ini + n)])); };
 
-        t.procura = function () { ultimoAnuncio = agora(); trackers.forEach(function (x) { var u = url.parse(x); if (u.protocol === 'udp:') anunciaUdp(t, u, t.novos); else if (/^https?:$/.test(u.protocol)) anunciaHttp(t, u, t.novos); }); if (ENTRADAS.length) procuraDht(t, t.novos); };
+        t.procura = function () { ultimoAnuncio = agora(); buscas++; trackers.forEach(function (x) { var u = url.parse(x); if (u.protocol === 'udp:') anunciaUdp(t, u, t.novos); else if (/^https?:$/.test(u.protocol)) anunciaHttp(t, u, t.novos); }); if (ENTRADAS.length) procuraDht(t, t.novos); };
         t.velocidade = function () { var n = 0; contas.forEach(function (x) { n += x; }); return contas.length ? n / contas.length : 0; };
         var antes = 0, laco = setInterval(function () {
             var a = agora(); contas.push(t.baixado - antes); antes = t.baixado; if (contas.length > 5) contas.shift(); t.enviou = 0;
@@ -290,10 +295,10 @@ function ligaMotor(op) {
             });
             t.gente.forEach(t.serve); t.conecta();
             var bons = t.gente.filter(function (g) { return g.vivo; }).length;
-            if (t.leitores.length && a - ultimoAnuncio > (bons < 4 ? 15000 : bons < 15 ? 60000 : 300000)) t.procura();
+            if (t.leitores.length && a - ultimoAnuncio > (bons < 4 ? Math.min(120000, 15000 * Math.pow(2, buscas - 1)) : bons < 15 ? 60000 : 300000)) t.procura();
             if (t.leitores.length) t.usado = a; else if (a - t.usado > (op.descanso || 180000)) t.morre();
         }, 1000);
-        t.morre = function () { if (t.morto) return; t.morto = true; clearInterval(laco); t.gente.slice().forEach(function (g) { g.sai(); }); t.prontos = {}; t.fazendo = {}; t.guardados = []; t.uso = 0; delete torrents[hash]; };
+        t.morre = function () { if (t.morto) return; t.morto = true; clearInterval(laco); t.gente.slice().forEach(function (g) { g.sai(); }); t.prontos = {}; t.fazendo = {}; t.guardados = []; t.uso = 0; if (torrents[hash] === t) delete torrents[hash]; };
         t.resumo = function () { var v = t.gente.filter(function (g) { return g.vivo; }); return { nome: t.nome || '', peers: v.length, livres: v.filter(function (g) { return !g.preso; }).length, fila: fila.length, achados: Object.keys(vistos).length, downloadSpeed: Math.round(t.velocidade()), baixado: t.baixado, memoria: t.uso, ruins: t.ruins, primeira: t.primeira || 0, ficha: t.comFicha || 0, leituras: t.leitores.length, pedaco: t.tam || 0 }; };
         t.procura();
     }
@@ -319,7 +324,7 @@ function ligaMotor(op) {
         };
         r.on('close', larga); r.on('error', larga); t.leitores.push(l); if (!t.acha(l.pos)) t.planeja(); t.conecta(); l.anda();
     }
-    var atraso = 0, batida = agora(), pulso = setInterval(function () { var a = agora(); atraso = Math.max(atraso * 0.98, a - batida - 200); batida = a; if (op.aoSobrar && a - chamado > (op.sobra || 300000) && !Object.keys(torrents).length) { desliga(); op.aoSobrar(); } }, 200);
+    var atraso = 0, batida = agora(), pulso = setInterval(function () { var a = agora(); atraso = Math.max(atraso * 0.98, a - batida - 200); batida = a; if (op.aoSobrar && a - chamado > (op.sobra || 120000) && !Object.keys(torrents).length) { desliga(); op.aoSobrar(); } }, 200);
     var chamado = agora(), servidor = http.createServer(function (q, r) {
         chamado = agora(); var u = url.parse(q.url, true), c = u.pathname.split('/'), hash = (c[1] || '').toLowerCase(), o = q.headers.origin, t;
         if (o && (/^http:\/\/127\.0\.0\.1:\d+$/.test(o) || o === 'null' || o === 'file://')) r.setHeader('Access-Control-Allow-Origin', o);
@@ -327,6 +332,8 @@ function ligaMotor(op) {
         if (u.pathname === '/stats.json') { var m = process.memoryUsage(); json({ motor: 1, versao: ligaMotor.versao, node: process.version, memoria: m.rss, livre: os.freemem(), total: os.totalmem(), atraso: Math.round(atraso), torrents: Object.keys(torrents).length }); return; }
         if (!/^[0-9a-f]{40}$/.test(hash)) { r.writeHead(404); r.end(); return; }
         t = torrents[hash];
+        // O app saiu do filme: larga a memória e as conexões na hora, sem esperar o descanso.
+        if (c[2] === 'remove') { if (t) t.morre(); json({}); return; }
         if (c[2] === 'stats.json') { if (t) json(t.resumo()); else { r.writeHead(404); r.end(); } return; }
         if (!t) {
             // Um filme por vez: a memória da TV é pouca.
@@ -334,9 +341,10 @@ function ligaMotor(op) {
             var tr = [].concat(u.query.tr || []).map(function (x) { return String(x).replace(/^tracker:/, ''); }).filter(function (x) { return /^(udp|https?):\/\//.test(x); });
             tr = tr.concat(TRACKERS).filter(function (x, i, l) { return l.indexOf(x) === i; }).slice(0, 16); t = torrents[hash] = new Torrent(hash, tr);
         }
-        var foi = false, prazo = setTimeout(function () { if (foi) return; foi = true; r.writeHead(504); r.end(); }, 90000);
-        r.on('close', function () { foi = true; clearTimeout(prazo); });
-        t.usado = agora(); t.quandoFicha(function () { if (foi) return; foi = true; clearTimeout(prazo); entrega(t, t.escolhe(/^\d+$/.test(c[2] || '') ? +c[2] : -1, u.query.f), q, r); });
+        var foi = false, prazo = setTimeout(function () { if (foi) return; foi = true; deixa(); r.writeHead(504); r.end(); }, 90000);
+        t.pedindo++; var conta = true; function deixa() { if (conta) { conta = false; t.pedindo--; } }
+        r.on('close', function () { foi = true; clearTimeout(prazo); deixa(); });
+        t.usado = agora(); t.conecta(); t.quandoFicha(function () { if (foi) return; foi = true; clearTimeout(prazo); deixa(); entrega(t, t.escolhe(/^\d+$/.test(c[2] || '') ? +c[2] : -1, u.query.f), q, r); });
     });
     // Porta ocupada: já há um motor de pé, e este sai de cena.
     servidor.on('error', function () { desliga(); }); servidor.timeout = 0; servidor.keepAliveTimeout = 5000; servidor.requestTimeout = 0;
