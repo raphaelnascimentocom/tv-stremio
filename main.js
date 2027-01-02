@@ -1,7 +1,7 @@
 // Carregador fixo do módulo. O CDN do TizenBrew guarda arquivos por horas, então a lógica
 // mora em nav.js e é buscada sempre fresca do GitHub. Este arquivo não deve mudar.
 (function () {
-    var url = 'https://raw.githubusercontent.com/maratuestudio/tv-stremio/main/nav.js?t=' + Date.now();
+    var url = 'https://raw.githubusercontent.com/raphaelnascimentocom/tv-stremio/main/nav.js?t=' + Date.now();
     function relato(m) {
         try { new Image().src = 'http://192.168.0.113:8765/?m=' + encodeURIComponent(m) + '&t=' + Date.now(); } catch (e) {}
     }
